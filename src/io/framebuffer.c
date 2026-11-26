@@ -60,8 +60,9 @@ static bool _settings(const struct limine_framebuffer *fb, display_settings_t *s
 }
 
 static core_status_t _resolve(
-    void *context, const char *path, void **resource, core_rsrc_kind_t *kind)
+    void *context, vm_task_t *caller, const char *path, void **resource, core_rsrc_kind_t *kind)
 {
+    (void) caller;
     if (*path != '\0' && strcmp(path, "/") != 0)
         return CORE_ERROR_NOT_FOUND;
     *resource = context;

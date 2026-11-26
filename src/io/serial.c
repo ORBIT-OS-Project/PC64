@@ -81,11 +81,16 @@ static int _device_root;
 static int _device_serial;
 
 static core_status_t _resolve(
-    void *context, const char *path, void **out_resource, core_rsrc_kind_t *out_kind)
+    void *context,
+    vm_task_t *caller,
+    const char *path,
+    void **out_resource,
+    core_rsrc_kind_t *out_kind)
 {
     const char *name = path + (path[0] == '/');
     size_t size = strlen(name);
     (void) context;
+    (void) caller;
     while (size > 0u && name[size - 1u] == '/')
         size--;
     if (size == 0u) {
