@@ -12,6 +12,5 @@
 
 void timer_init(void);
 uint64_t timer_get_ticks(void);
-void sleep(uint64_t milliseconds);
 
 #endif

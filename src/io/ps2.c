@@ -5,7 +5,8 @@
 
 #include <CORE/fs.h>
 #include <CORE/hal.h>
-#include <interrupts/timer.h>
+#include <interrupts/idt.h>
+#include <interrupts/pic.h>
 #include <io/ps2.h>
 
 #include <INPUT/input.h>
@@ -35,11 +36,19 @@
 #define PS2_MOUSE_PACKET_SYNC 0x08
 #define PS2_MOUSE_PACKET_OVERFLOW 0xC0
 
+#define PS2_KEYBOARD_IRQ_LINE 1
+#define PS2_MOUSE_IRQ_LINE 12
+#define PS2_BUFFER_SIZE 256u
+#define PS2_BYTE_FROM_MOUSE 0x100u
+
 static vm_task_t _client;
 static core_rsrc_handle_t _keyboard, _mouse;
 static bool _stopping, _stopped;
 static uint8_t _packet[3];
 static uint8_t _packet_index;
+static hal_signal_t *_signal;
+static uint16_t _buffer[PS2_BUFFER_SIZE];
+static uint32_t _buffer_head, _buffer_count;
 
 static void _write(uint16_t port, uint8_t value)
 {
@@ -217,17 +226,48 @@ static void _mouse_byte(uint8_t byte)
     input_send_mouse(&_client, _mouse, dx, -dy, (_packet[0] & PS2_MOUSE_LEFT_BUTTON) != 0);
 }
 
-static void _poll(void *context)
+static void _irq(interrupt_registers_t *regs)
+{
+    uint8_t status;
+    (void) regs;
+    while (((status = asm_inb(PS2_STATUS_PORT)) & PS2_OUTPUT_READY) != 0) {
+        uint16_t byte = asm_inb(PS2_DATA_PORT);
+        if ((status & PS2_OUTPUT_MOUSE) != 0)
+            byte |= PS2_BYTE_FROM_MOUSE;
+        if (_buffer_count < PS2_BUFFER_SIZE) {
+            _buffer[(_buffer_head + _buffer_count) % PS2_BUFFER_SIZE] = byte;
+            ++_buffer_count;
+        }
+    }
+    hal_signal_raise(_signal);
+}
+
+static int _next_byte(void)
+{
+    uintptr_t flags = asm_read_rflags();
+    int byte = -1;
+    asm_cli();
+    if (_buffer_count != 0) {
+        byte = _buffer[_buffer_head];
+        _buffer_head = (_buffer_head + 1u) % PS2_BUFFER_SIZE;
+        _buffer_count--;
+    }
+    asm_write_rflags(flags);
+    return byte;
+}
+
+static void _run(void *context)
 {
     (void) context;
     while (!__atomic_load_n(&_stopping, __ATOMIC_ACQUIRE)) {
-        uint8_t status = asm_inb(PS2_STATUS_PORT);
-        if (!(status & PS2_OUTPUT_READY))
-            sleep(1);
-        else if (status & PS2_OUTPUT_MOUSE)
-            _mouse_byte(asm_inb(PS2_DATA_PORT));
-        else
-            _keyboard_byte(asm_inb(PS2_DATA_PORT));
+        int byte;
+        while ((byte = _next_byte()) >= 0) {
+            if ((byte & PS2_BYTE_FROM_MOUSE) != 0)
+                _mouse_byte((uint8_t) byte);
+            else
+                _keyboard_byte((uint8_t) byte);
+        }
+        hal_signal_wait(_signal, UINT64_MAX);
     }
     __atomic_store_n(&_stopped, true, __ATOMIC_RELEASE);
 }
@@ -247,9 +287,11 @@ bool ps2_init(core_t *core)
 {
     uint8_t configuration;
     _client.core = core;
-    if (core_rsrc_task_init(&_client) != CORE_OK)
+    _signal = hal_signal_create();
+    if (_signal == NULL)
         return false;
-    if (!_open(INPUT_KEYBOARD_PATH, &_keyboard) || !_open(INPUT_MOUSE_PATH, &_mouse))
+    if (core_rsrc_task_init(&_client) != CORE_OK || !_open(INPUT_KEYBOARD_PATH, &_keyboard)
+        || !_open(INPUT_MOUSE_PATH, &_mouse))
         goto fail;
     while ((asm_inb(PS2_STATUS_PORT) & PS2_OUTPUT_READY) != 0)
         (void) asm_inb(PS2_DATA_PORT);
@@ -266,18 +308,30 @@ bool ps2_init(core_t *core)
     _mouse_command(PS2_MOUSE_REPORTING);
 
     _packet_index = 0;
+    _buffer_head = _buffer_count = 0;
     _stopping = _stopped = false;
-    if (hal_worker_start(_poll, NULL) == CORE_OK)
-        return true;
+    if (hal_worker_start(_run, NULL) != CORE_OK)
+        goto fail;
+    irq_register_handler(PS2_KEYBOARD_IRQ_LINE, _irq);
+    irq_register_handler(PS2_MOUSE_IRQ_LINE, _irq);
+    _write(PS2_COMMAND_PORT, PS2_WRITE_CONFIG);
+    _write(PS2_DATA_PORT, configuration | PS2_KEYBOARD_IRQ | PS2_MOUSE_IRQ);
+    _irq(NULL);
+    return true;
 fail:
     core_rsrc_task_destroy(&_client);
+    hal_signal_destroy(_signal);
     return false;
 }
 
 void ps2_stop(void)
 {
+    pic_set_mask(PS2_KEYBOARD_IRQ_LINE, true);
+    pic_set_mask(PS2_MOUSE_IRQ_LINE, true);
     __atomic_store_n(&_stopping, true, __ATOMIC_RELEASE);
+    hal_signal_raise(_signal);
     while (!__atomic_load_n(&_stopped, __ATOMIC_ACQUIRE))
         asm_hlt();
     core_rsrc_task_destroy(&_client);
+    hal_signal_destroy(_signal);
 }

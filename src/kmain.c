@@ -61,9 +61,9 @@ core_status_t hal_worker_start(void (*run)(void *), void *context)
     return CORE_OK;
 }
 
-void hal_idle(void)
+uint64_t hal_monotonic_ms(void)
 {
-    asm_hlt();
+    return timer_get_ticks();
 }
 
 void hal_shutdown(core_t *core)

@@ -15,7 +15,6 @@ void scheduler_tick(uint64_t tick);
 void scheduler_lock_acquire(scheduler_lock_t *lock);
 void scheduler_lock_release(scheduler_lock_t *lock);
 void scheduler_exit(void) __attribute__((noreturn));
-void scheduler_sleep_until(uint64_t wake_tick);
 task_t *scheduler_current_task(void);
 
 #endif

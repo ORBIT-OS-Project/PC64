@@ -9,3 +9,6 @@
 	path = vendor/limine-protocol
 	url = https://github.com/Limine-Bootloader/limine-protocol
 	shallow = true
+[submodule "libs/OASM"]
+	path = libs/OASM
+	url = git@github.com:ORBIT-OS-Project/OASM.git

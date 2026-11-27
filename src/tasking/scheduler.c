@@ -5,12 +5,20 @@
 
 #include <tasking/scheduler.h>
 
+#include <CORE/hal.h>
 #include <asm.h>
+#include <memory/heap.h>
 #include <sse.h>
 #include <stdbool.h>
 #include <stddef.h>
 
 #define TASK_TIME_SLICE_TICKS 10U
+
+struct _hal_signal
+{
+    bool pending;
+    task_t *waiter;
+};
 
 static task_t *_current;
 static uint32_t _slice_ticks;
@@ -19,11 +27,11 @@ static volatile uint32_t _lock_depth;
 
 extern void task_context_switch(uintptr_t *old_stack_pointer, uintptr_t new_stack_pointer);
 
-static task_t *next_ready_task(void)
+static task_t *_next_ready_task(void)
 {
     task_t *candidate = _current->next;
     while (candidate != _current) {
-        if (candidate->state == TASK_SLEEPING && candidate->wake_tick != 0
+        if (candidate->state == TASK_SLEEPING && candidate->wake_tick != UINT64_MAX
             && candidate->wake_tick <= _current_tick) {
             candidate->state = TASK_READY;
         }
@@ -41,9 +49,9 @@ void scheduler_init(void)
     sse_save(_current->sse_state);
 }
 
-static bool scheduler_switch(void)
+static bool _switch_task(void)
 {
-    task_t *next = next_ready_task();
+    task_t *next = _next_ready_task();
     if (next == NULL) {
         _slice_ticks = 0;
         return false;
@@ -88,7 +96,7 @@ void scheduler_tick(uint64_t tick)
     if ((_current == task_list() || _current->state != TASK_RUNNING
          || _slice_ticks >= TASK_TIME_SLICE_TICKS)
         && _lock_depth == 0)
-        scheduler_switch();
+        _switch_task();
 }
 
 task_t *scheduler_current_task(void)
@@ -96,30 +104,59 @@ task_t *scheduler_current_task(void)
     return _current;
 }
 
+static void _halt_until_interrupt(void)
+{
+    __asm__ volatile("sti; hlt; cli" ::: "memory");
+}
+
 void scheduler_exit(void)
 {
     asm_cli();
     _current->state = TASK_UNUSED;
-    if (!scheduler_switch()) {
-        for (;;)
-            asm_hlt();
-    }
+    while (!_switch_task())
+        _halt_until_interrupt();
     __builtin_unreachable();
 }
 
-void scheduler_sleep_until(uint64_t wake_tick)
+hal_signal_t *hal_signal_create(void)
+{
+    hal_signal_t *signal = kmalloc(sizeof(*signal));
+    if (signal != NULL)
+        *signal = (hal_signal_t){0};
+    return signal;
+}
+
+void hal_signal_destroy(hal_signal_t *signal)
+{
+    kfree(signal);
+}
+
+void hal_signal_raise(hal_signal_t *signal)
 {
     uintptr_t flags = asm_read_rflags();
     asm_cli();
-    _current->wake_tick = wake_tick;
-    _current->state = TASK_SLEEPING;
+    signal->pending = true;
+    if (signal->waiter != NULL && signal->waiter->state == TASK_SLEEPING)
+        signal->waiter->state = TASK_READY;
+    asm_write_rflags(flags);
+}
 
-    if (!scheduler_switch()) {
-        asm_write_rflags(flags);
-        while (_current_tick < wake_tick)
-            asm_hlt();
-        asm_cli();
-        _current->state = TASK_RUNNING;
+void hal_signal_wait(hal_signal_t *signal, uint64_t deadline_ms)
+{
+    uintptr_t flags = asm_read_rflags();
+    asm_cli();
+    if (!signal->pending && _current_tick < deadline_ms) {
+        task_t *task = _current;
+        signal->waiter = task;
+        task->wake_tick = deadline_ms;
+        task->state = TASK_SLEEPING;
+        if (!_switch_task()) {
+            while (task->state == TASK_SLEEPING && _current_tick < deadline_ms)
+                _halt_until_interrupt();
+            task->state = TASK_RUNNING;
+        }
+        signal->waiter = NULL;
     }
+    signal->pending = false;
     asm_write_rflags(flags);
 }

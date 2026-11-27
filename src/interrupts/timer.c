@@ -42,9 +42,3 @@ uint64_t timer_get_ticks(void)
     asm_write_rflags(flags);
     return ticks;
 }
-
-void sleep(uint64_t milliseconds)
-{
-    if (milliseconds != 0)
-        scheduler_sleep_until(timer_get_ticks() + milliseconds);
-}
