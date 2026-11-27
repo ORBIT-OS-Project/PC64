@@ -1,11 +1,12 @@
 OUTPUT ?= build/orbit
 PROJECT_ROOT := $(CURDIR)
 SYSTEM_DIR ?= libs/SYSTEM
+USERSPACE_DIR ?= libs/USERSPACE
 IMAGE := $(OUTPUT).iso
 BUILD_DIR := $(dir $(OUTPUT))
 ISO_ROOT := $(BUILD_DIR)iso-root
 INITRD_TAR_GZ := $(BUILD_DIR)initrd.tar.gz
-INITRD_SOURCE_DIR := initrd
+USERSPACE_BUILD := $(abspath $(BUILD_DIR)userspace)
 LIMINE_DIR ?= $(BUILD_DIR)limine-binary
 CACHE_DIR ?= $(PROJECT_ROOT)/.cache
 
@@ -127,7 +128,7 @@ $(CACHE_DIR):
 	mkdir -p $@
 
 $(INITRD_TAR_GZ): FORCE
-	$(MAKE) -C $(INITRD_SOURCE_DIR) OUTPUT='$(abspath $@)' SYSTEM_DIR='$(abspath $(SYSTEM_DIR))'
+	$(MAKE) -C "$(USERSPACE_DIR)" BUILD_DIR="$(USERSPACE_BUILD)" OUTPUT="$(abspath $@)"
 
 FORCE:
 
@@ -166,8 +167,8 @@ run: $(IMAGE)
 	qemu-system-x86_64 -cdrom $(IMAGE) -m 256M -serial stdio -enable-kvm
 
 clean:
-	rm -rf $(OUTPUT) $(IMAGE) $(OBJECTS) $(DEPENDS) $(ISO_ROOT) $(LIMINE_DIR)
-	$(MAKE) -C $(INITRD_SOURCE_DIR) OUTPUT='$(abspath $(INITRD_TAR_GZ))' clean
+	rm -rf $(OUTPUT) $(IMAGE) $(OBJECTS) $(DEPENDS) $(ISO_ROOT) $(LIMINE_DIR) \
+		"$(USERSPACE_BUILD)" "$(INITRD_TAR_GZ)"
 
 compile_flags:
 	@printf '%s\n' $(INCLUDE_DIRS) $(CFLAGS) > $@.txt
