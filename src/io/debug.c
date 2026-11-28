@@ -119,7 +119,8 @@ bool start_debug_console(struct limine_framebuffer *fb)
         0,
         0,
         0,
-        0);
+        0,
+        true);
     return _fb_ctx != NULL;
 }
 
