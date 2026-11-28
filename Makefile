@@ -25,10 +25,10 @@ LIBGCC = $(shell $(CC) -print-libgcc-file-name)
 NASM ?= nasm
 
 INCLUDE_DIRS := -Iinclude -Ivendor/limine-protocol/include -I$(SYSTEM_DIR)/include -Ivendor/Flanterm/src
-CFLAGS := -std=c99 -O2 -g -Wall -Wextra -Wpedantic -m64 -mcmodel=kernel -mno-red-zone \
+CFLAGS := -std=c99 -O2 -Wall -Wextra -Wpedantic -m64 -mcmodel=kernel -mno-red-zone \
 	-ffreestanding -fno-stack-protector -fno-stack-check -fno-pic -fno-pie \
-	-ffunction-sections -fdata-sections  -MMD -MP
-LDFLAGS := -m elf_x86_64 -nostdlib -static --build-id=none \
+	-ffunction-sections -fdata-sections -MMD -MP
+LDFLAGS := -m elf_x86_64 -nostdlib -static --build-id=none --strip-all \
 	-z max-page-size=0x1000 --gc-sections -T linker.ld
 
 LIMINE_VERSION := v12.10.0
