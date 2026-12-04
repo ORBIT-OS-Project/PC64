@@ -6,6 +6,11 @@
 	path = vendor/limine-protocol
 	url = https://github.com/Limine-Bootloader/limine-protocol
 	shallow = true
+[submodule "vendor/Limine"]
+	path = vendor/Limine
+	url = https://github.com/Limine-Bootloader/Limine.git
+	shallow = true
+	branch = v12.x
 [submodule "libs/ORBIT"]
 	path = libs/ORBIT
 	url = git@github.com:ORBIT-OS-Project/ORBIT.git

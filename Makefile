@@ -8,8 +8,14 @@ BUILD_DIR := $(dir $(OUTPUT))
 ISO_ROOT := $(BUILD_DIR)iso-root
 INITRD_TAR_GZ := $(BUILD_DIR)initrd.tar.gz
 USERSPACE_BUILD := $(abspath $(BUILD_DIR)userspace)
-LIMINE_DIR ?= $(BUILD_DIR)limine-binary
-CACHE_DIR ?= $(PROJECT_ROOT)/.cache
+LIMINE_SOURCE := vendor/Limine
+LIMINE_DIR ?= $(BUILD_DIR)limine
+LIMINE_BIN := $(LIMINE_DIR)/bin
+LIMINE_BIOS_FILES := $(addprefix $(LIMINE_BIN)/,limine-bios.sys limine-bios-cd.bin)
+LIMINE_UEFI_IMAGE := $(LIMINE_BIN)/limine-uefi-cd.bin
+LIMINE_EFI := $(LIMINE_BIN)/BOOTX64.EFI
+LIMINE_FILES := $(LIMINE_BIOS_FILES) $(LIMINE_UEFI_IMAGE) $(LIMINE_EFI)
+LIMINE_GIT_DIR := $(shell if test -f $(LIMINE_SOURCE)/bootstrap; then git -C $(LIMINE_SOURCE) rev-parse --absolute-git-dir; fi)
 
 TOOLCHAIN_TARGET ?= x86_64-elf
 TOOLCHAIN_DIR ?= $(PROJECT_ROOT)/toolchain/$(TOOLCHAIN_TARGET)
@@ -24,6 +30,7 @@ LD := $(TOOLCHAIN_DIR)/bin/$(CROSS_PREFIX)ld
 endif
 LIBGCC = $(shell $(CC) -print-libgcc-file-name)
 NASM ?= nasm
+HOSTCC ?= cc
 
 INCLUDE_DIRS := -Iinclude -Ivendor/limine-protocol/include -I$(SYSTEM_DIR)/include -I$(ORBIT_DIR)/LIBS -Ivendor/Flanterm/src
 CFLAGS := -std=c99 -O2 -Wall -Wextra -Wpedantic -m64 -mcmodel=kernel -mno-red-zone \
@@ -31,10 +38,6 @@ CFLAGS := -std=c99 -O2 -Wall -Wextra -Wpedantic -m64 -mcmodel=kernel -mno-red-zo
 	-ffunction-sections -fdata-sections -MMD -MP
 LDFLAGS := -m elf_x86_64 -nostdlib -static --build-id=none --strip-all \
 	-z max-page-size=0x1000 --gc-sections -T linker.ld
-
-LIMINE_VERSION := v12.10.0
-LIMINE_URL := https://github.com/Limine-Bootloader/Limine/releases/download/$(LIMINE_VERSION)/limine-binary.tar.gz
-LIMINE_TARBALL := $(CACHE_DIR)/limine-binary-$(LIMINE_VERSION).tar.gz
 
 rwildcard = $(foreach directory,$(wildcard $(1)*/),$(call rwildcard,$(directory),$(2))) \
 	$(wildcard $(1)$(2))
@@ -131,26 +134,28 @@ $(BUILD_DIR)flanterm/%.o: vendor/Flanterm/src/%.c
 	mkdir -p $(@D)
 	$(CC) $(INCLUDE_DIRS) $(CFLAGS) -c $< -o $@
 
-$(CACHE_DIR):
-	mkdir -p $@
-
 $(INITRD_TAR_GZ): FORCE
 	$(MAKE) -C "$(USERSPACE_DIR)" BUILD_DIR="$(USERSPACE_BUILD)" OUTPUT="$(abspath $@)"
 
 FORCE:
 
-$(LIMINE_TARBALL): | $(CACHE_DIR)
-	curl --fail --location --retry 3 --output $@.tmp $(LIMINE_URL)
-	mv $@.tmp $@
+$(LIMINE_SOURCE)/configure: $(LIMINE_SOURCE)/bootstrap $(wildcard $(LIMINE_SOURCE)/configure.ac $(addsuffix /HEAD,$(LIMINE_GIT_DIR)))
+	$(LIMINE_SOURCE)/bootstrap
 
-$(LIMINE_DIR)/.ready: $(LIMINE_TARBALL)
-	rm -rf $(LIMINE_DIR)
-	mkdir -p $(LIMINE_DIR)
-	tar -xzf $(LIMINE_TARBALL) --strip-components=1 -C $(LIMINE_DIR)
-	test -f $(LIMINE_DIR)/limine-bios.sys
-	test -f $(LIMINE_DIR)/limine-bios-cd.bin
-	test -f $(LIMINE_DIR)/limine-uefi-cd.bin
+$(LIMINE_DIR)/.ready: private MAKEOVERRIDES =
+$(LIMINE_DIR)/.ready: Makefile $(LIMINE_SOURCE)/configure $(wildcard $(LIMINE_SOURCE)/GNUmakefile.in)
+	rm -rf "$(LIMINE_DIR)"
+	mkdir -p "$(LIMINE_DIR)"
+	cd "$(LIMINE_DIR)" && CC="$(HOSTCC)" "$(abspath $(LIMINE_SOURCE))/configure" \
+		--enable-bios --enable-bios-cd --disable-bios-pxe --enable-uefi-x86-64 --enable-uefi-cd
+	$(MAKE) -C "$(LIMINE_DIR)" limine-bios limine-uefi-x86-64
+	$(MAKE) -C "$(LIMINE_DIR)" limine-uefi-cd
+	for file in $(LIMINE_FILES); do test -s "$$file" || exit 1; done
 	touch $@
+
+ifneq ($(sort $(wildcard $(LIMINE_FILES))),$(sort $(LIMINE_FILES)))
+$(LIMINE_DIR)/.ready: FORCE
+endif
 
 $(IMAGE): $(OUTPUT) $(INITRD_TAR_GZ) limine.conf $(LIMINE_DIR)/.ready
 	rm -rf $(ISO_ROOT)
@@ -158,10 +163,8 @@ $(IMAGE): $(OUTPUT) $(INITRD_TAR_GZ) limine.conf $(LIMINE_DIR)/.ready
 	cp $(OUTPUT) $(ISO_ROOT)/boot/orbit
 	cp $(INITRD_TAR_GZ) $(ISO_ROOT)/boot/initrd.tar.gz
 	cp limine.conf $(ISO_ROOT)/boot/limine/limine.conf
-	cp $(LIMINE_DIR)/limine-bios.sys $(ISO_ROOT)/boot/limine/
-	cp $(LIMINE_DIR)/limine-bios-cd.bin $(ISO_ROOT)/boot/limine/
-	cp $(LIMINE_DIR)/limine-uefi-cd.bin $(ISO_ROOT)/boot/limine/
-	cp $(LIMINE_DIR)/BOOTX64.EFI $(ISO_ROOT)/EFI/BOOT/
+	cp $(LIMINE_BIOS_FILES) $(LIMINE_UEFI_IMAGE) $(ISO_ROOT)/boot/limine/
+	cp $(LIMINE_EFI) $(ISO_ROOT)/EFI/BOOT/
 	xorriso -as mkisofs -R -r -J \
 		-b boot/limine/limine-bios-cd.bin -no-emul-boot -boot-load-size 4 \
 		-boot-info-table -hfsplus -apm-block-size 2048 \
