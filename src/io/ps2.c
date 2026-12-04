@@ -277,7 +277,7 @@ static bool _open(const char *path, core_rsrc_handle_t *handle)
     core_rsrc_request_t request
         = {.op = CORE_RSRC_OPEN, .rights = CORE_FS_RIGHT_WRITE, .path = path};
     core_rsrc_result_t result;
-    if (core_rsrc_call(&_client, &request, &result) != CORE_OK)
+    if (core_rsrc_call(&_client, &request, &result, NULL) != CORE_OK)
         return false;
     *handle = result.handle;
     return true;

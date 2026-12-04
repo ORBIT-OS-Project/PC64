@@ -25,3 +25,5 @@ void *pmm_alloc(size_t pages);
  * Does nothing if the parameter is NULL.
  */
 void pmm_free(void *, size_t);
+
+size_t pmm_free_pages(void);

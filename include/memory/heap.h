@@ -5,29 +5,8 @@
 
 #pragma once
 
+#include <libmemory.h>
 #include <stdbool.h>
-#include <stddef.h>
 
-/*
- * Initialize the heap with the specified amount of pages.
- * Returns true if successful, false otherwise.
- */
-bool heap_init(size_t pages);
-
-/*
- * Allocates a block of memory of the specified size.
- * Returns a pointer to the allocated memory, or NULL if the allocation fails.
- */
-void *kmalloc(size_t size);
-
-/*
- * Reallocates a block of memory of the specified size.
- * Returns a pointer to the reallocated memory, or NULL if the reallocation fails.
- */
-void *krealloc(void *pointer, size_t size);
-
-/*
- * Frees a previously allocated memory block.
- * The pointer parameter must be a pointer previously returned by kmalloc.
- */
-void kfree(void *pointer);
+bool heap_init(void);
+mem_allocator_t heap_allocator(void);

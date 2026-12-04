@@ -110,7 +110,6 @@ static core_status_t _describe(
     core_rsrc_job_t *job, void *context, void *resource, void **out_bytes, uint32_t *out_size)
 {
     core_fs_info_t info = {0};
-    (void) job;
     (void) context;
     if (resource == &_device_root) {
         info.kind = CORE_RSRC_KIND_DIRECTORY;
@@ -119,7 +118,7 @@ static core_status_t _describe(
         info.kind = CORE_RSRC_KIND_RESOURCE;
     else
         return CORE_ERROR_NOT_FOUND;
-    return core_rsrc_copy_out(&info, sizeof(info), out_bytes, out_size);
+    return core_rsrc_copy_out(job, &info, sizeof(info), out_bytes, out_size);
 }
 
 static core_status_t _list(
@@ -134,7 +133,6 @@ static core_status_t _list(
     uint8_t entry[8u + sizeof("serial") - 1u];
     uint32_t written = 0;
     uint64_t position = 0;
-    (void) job;
     (void) context;
     if (resource != &_device_root)
         return CORE_ERROR_NOT_DIRECTORY;
@@ -142,8 +140,8 @@ static core_status_t _list(
         || core_rsrc_list_add(
                entry, sizeof(entry), &written, &position, cursor, CORE_RSRC_KIND_RESOURCE, "serial")
                < 0)
-        return core_rsrc_copy_out(NULL, 0, out_bytes, out_size);
-    return core_rsrc_copy_out(entry, written, out_bytes, out_size);
+        return core_rsrc_copy_out(job, NULL, 0, out_bytes, out_size);
+    return core_rsrc_copy_out(job, entry, written, out_bytes, out_size);
 }
 
 static core_status_t _control(
@@ -159,7 +157,6 @@ static core_status_t _control(
     uint32_t *out_size)
 {
     uint32_t count;
-    (void) job;
     (void) context;
     (void) caller;
     *out_bytes = NULL;
@@ -175,12 +172,11 @@ static core_status_t _control(
             return CORE_ERROR_OUT_OF_RANGE;
         if (count == 0)
             return CORE_OK;
-        buffer = core_malloc(count);
+        buffer = core_rsrc_job_alloc(job, count);
         if (buffer == NULL)
             return CORE_ERROR_NO_MEMORY;
         count = _serial_read(buffer, count);
         if (count == 0) {
-            core_free(buffer);
             return CORE_OK;
         }
         *out_bytes = buffer;
@@ -193,7 +189,7 @@ static core_status_t _control(
         if (max_bytes < sizeof(count))
             return CORE_ERROR_OUT_OF_RANGE;
         count = _serial_write((const uint8_t *) input + 8u, input_size - 8u);
-        return core_rsrc_copy_out(&count, sizeof(count), out_bytes, out_size);
+        return core_rsrc_copy_out(job, &count, sizeof(count), out_bytes, out_size);
     }
     return CORE_ERROR_NOT_SUPPORTED;
 }

@@ -120,15 +120,12 @@ void scheduler_exit(void)
 
 hal_signal_t *hal_signal_create(void)
 {
-    hal_signal_t *signal = kmalloc(sizeof(*signal));
-    if (signal != NULL)
-        *signal = (hal_signal_t){0};
-    return signal;
+    return mem_alloc(heap_allocator(), sizeof(hal_signal_t));
 }
 
 void hal_signal_destroy(hal_signal_t *signal)
 {
-    kfree(signal);
+    mem_free(heap_allocator(), signal, sizeof(*signal));
 }
 
 void hal_signal_raise(hal_signal_t *signal)

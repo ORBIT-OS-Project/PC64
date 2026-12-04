@@ -4,185 +4,48 @@
  */
 
 #include <io/debug.h>
-#include <string.h>
 #include <memory/heap.h>
 #include <memory/pmm.h>
 #include <memory/vmm.h>
 #include <tasking/spinlock.h>
 
-#include <stdint.h>
+#define HEAP_RESERVED_PAGES 1024u
+#define HEAP_MIN_REGION_PAGES 64u
 
-typedef struct block_header
-{
-    size_t size;
-    struct block_header *next;
-} __attribute__((aligned(16))) block_header_t;
-
-static struct
-{
-    void *start;
-    size_t total_size;
-    block_header_t *free_list;
-} _heap;
-
+static mem_buddy_t _buddy;
 static spinlock_t _heap_lock = SPINLOCK_INIT;
 
-static void _add_free_block(void *memory, size_t size)
+static void *_heap_proc(void *data, mem_mode_t mode, void *old, size_t old_size, size_t size)
 {
-    block_header_t *new_block = (block_header_t *) memory;
-    new_block->size = size - sizeof(block_header_t);
-    new_block->next = NULL;
-
-    block_header_t *current = _heap.free_list;
-    block_header_t *previous = NULL;
-    while (current != NULL && current < new_block) {
-        previous = current;
-        current = current->next;
-    }
-    new_block->next = current;
-    if (previous == NULL) {
-        _heap.free_list = new_block;
-    } else {
-        previous->next = new_block;
-    }
+    mem_allocator_t buddy = mem_buddy_allocator(&_buddy);
+    bool interrupts = spinlock_lock_irqsave(&_heap_lock);
+    void *pointer = buddy.proc(buddy.data, mode, old, old_size, size);
+    (void) data;
+    spinlock_unlock_irqrestore(&_heap_lock, interrupts);
+    return pointer;
 }
 
-bool heap_init(size_t pages)
+bool heap_init(void)
 {
-    if (_heap.start != NULL || pages == 0 || pages > SIZE_MAX / PAGE_SIZE)
+    size_t available = pmm_free_pages(), pages = 1, total = 0;
+    void *memory;
+    if (available <= HEAP_RESERVED_PAGES)
         return false;
-
-    void *heap_memory = pmm_alloc(pages);
-    if (heap_memory == NULL) {
-        debug_log("Failed to initialize the heap!\n");
-        return false;
+    available -= HEAP_RESERVED_PAGES;
+    while (pages * 2u <= available)
+        pages *= 2u;
+    while (pages >= HEAP_MIN_REGION_PAGES) {
+        if (pages <= available - total && (memory = pmm_alloc(pages)) != NULL
+            && mem_buddy_add_region(&_buddy, vmm_get_hhdm_addr(memory), pages * PAGE_SIZE))
+            total += pages;
+        else
+            pages /= 2u;
     }
-
-    _heap.start = vmm_get_hhdm_addr(heap_memory);
-    _heap.total_size = pages * PAGE_SIZE;
-
-    block_header_t *initial_block = (block_header_t *) _heap.start;
-    initial_block->size = _heap.total_size - sizeof(block_header_t);
-    initial_block->next = NULL;
-    _add_free_block(_heap.start, _heap.total_size);
-
-    return true;
+    debug_log("Kernel heap holds %d KB\n", total * PAGE_SIZE / 1024u);
+    return total != 0;
 }
 
-void *kmalloc(size_t size)
+mem_allocator_t heap_allocator(void)
 {
-    if (size == 0 || size > SIZE_MAX - sizeof(block_header_t) - PAGE_SIZE)
-        return NULL;
-    size = (size + 15) & ~(size_t) 15;
-
-    block_header_t *current, *previous;
-    bool heap_interrupts = spinlock_lock_irqsave(&_heap_lock);
-
-start:
-    current = _heap.free_list;
-    previous = NULL;
-
-    /* Search for a suitable free block */
-    while (current != NULL) {
-        if (current->size >= size + sizeof(block_header_t) + 8) {
-            /* Split block */
-            block_header_t *new_block = (block_header_t *) ((void *) current
-                                                            + sizeof(block_header_t) + size);
-            new_block->size = current->size - size - sizeof(block_header_t);
-            new_block->next = current->next;
-            current->size = size;
-            current->next = NULL;
-            if (previous != NULL) {
-                previous->next = new_block;
-            } else {
-                _heap.free_list = new_block;
-            }
-            spinlock_unlock_irqrestore(&_heap_lock, heap_interrupts);
-            return (void *) ((void *) current + sizeof(block_header_t));
-        } else if (current->size >= size) {
-            /* Use entire block */
-            if (previous != NULL) {
-                previous->next = current->next;
-            } else {
-                _heap.free_list = current->next;
-            }
-            spinlock_unlock_irqrestore(&_heap_lock, heap_interrupts);
-            return (void *) ((void *) current + sizeof(block_header_t));
-        } else {
-            previous = current;
-            current = current->next;
-        }
-    }
-    /* If no suitable blocks found, grow the heap */
-    size_t growth_size = (size + sizeof(block_header_t) + PAGE_SIZE - 1) / PAGE_SIZE;
-    void *new_memory = pmm_alloc(growth_size);
-    if (new_memory != NULL) {
-        _add_free_block(vmm_get_hhdm_addr(new_memory), growth_size * PAGE_SIZE);
-        goto start;
-    }
-    spinlock_unlock_irqrestore(&_heap_lock, heap_interrupts);
-    return NULL;
-}
-
-void *krealloc(void *pointer, size_t size)
-{
-    if (pointer == NULL)
-        return kmalloc(size);
-
-    if (size == 0) {
-        kfree(pointer);
-        return NULL;
-    }
-
-    block_header_t *block = (block_header_t *) ((void *) pointer - sizeof(block_header_t));
-    size_t old_size = block->size;
-
-    if (size <= old_size)
-        return pointer;
-
-    void *new_pointer = kmalloc(size);
-    if (new_pointer != NULL) {
-        memcpy(new_pointer, pointer, old_size);
-        kfree(pointer);
-    }
-    return new_pointer;
-}
-
-void kfree(void *pointer)
-{
-    if (pointer == NULL)
-        return;
-
-    bool heap_interrupts = spinlock_lock_irqsave(&_heap_lock);
-    block_header_t *block = (block_header_t *) ((void *) pointer - sizeof(block_header_t));
-    block_header_t *current = _heap.free_list;
-    block_header_t *previous = NULL;
-    while (current != NULL && current < block) {
-        previous = current;
-        current = current->next;
-    }
-
-    /* Insert the block into the free list */
-    block->next = current;
-    if (previous == NULL) {
-        _heap.free_list = block;
-    } else {
-        previous->next = block;
-    }
-
-    /* Merge with the previous block if adjacent */
-    if (previous != NULL
-        && (void *) previous + sizeof(block_header_t) + previous->size == (void *) block) {
-        previous->size += sizeof(block_header_t) + block->size;
-        previous->next = block->next;
-        block = previous; /* Update block to point to the merged block */
-    }
-
-    /* Merge with the next block if adjacent */
-    if (block->next != NULL
-        && (void *) block + sizeof(block_header_t) + block->size == (void *) block->next) {
-        block->size += sizeof(block_header_t) + block->next->size;
-        block->next = block->next->next;
-    }
-    spinlock_unlock_irqrestore(&_heap_lock, heap_interrupts);
+    return (mem_allocator_t){_heap_proc, NULL};
 }

@@ -198,6 +198,17 @@ void *pmm_alloc(size_t pages)
     return NULL;
 }
 
+size_t pmm_free_pages(void)
+{
+    size_t count = 0;
+    bool pmm_interrupts = spinlock_lock_irqsave(&_pmm_lock);
+    for (size_t i = 0; i < _bitmap_page_count; i++)
+        if (!(_bitmap[i / 8] & (1 << (i % 8))))
+            count++;
+    spinlock_unlock_irqrestore(&_pmm_lock, pmm_interrupts);
+    return count;
+}
+
 void pmm_free(void *ptr, size_t pages)
 {
     if (ptr == NULL)

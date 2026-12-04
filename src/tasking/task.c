@@ -38,7 +38,7 @@ bool task_create(void (*entry)(void *), void *context)
         task = task->next;
 
     if (task == &_main_task) {
-        task = kmalloc(sizeof(*task));
+        task = mem_alloc(heap_allocator(), sizeof(*task));
         if (task == NULL) {
             asm_write_rflags(flags);
             return false;
@@ -54,12 +54,12 @@ bool task_create(void (*entry)(void *), void *context)
     *--stack = (uintptr_t) task_bootstrap;
     /* Workers may be created before boot enables interrupts. */
     *--stack = flags | (1U << 9); /* RFLAGS.IF */
-    *--stack = 0; /* RBP */
-    *--stack = 0; /* RBX */
-    *--stack = 0; /* R12 */
-    *--stack = 0; /* R13 */
-    *--stack = 0; /* R14 */
-    *--stack = 0; /* R15 */
+    *--stack = 0;                 /* RBP */
+    *--stack = 0;                 /* RBX */
+    *--stack = 0;                 /* R12 */
+    *--stack = 0;                 /* R13 */
+    *--stack = 0;                 /* R14 */
+    *--stack = 0;                 /* R15 */
 
     task->stack_pointer = (uintptr_t) stack;
     task->entry = entry;

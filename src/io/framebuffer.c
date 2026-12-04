@@ -15,6 +15,8 @@
 
 typedef struct
 {
+    mem_allocator_t allocator;
+    size_t size;
     uint8_t *buffer;
     uint32_t scale, mode_count;
     display_settings_t modes[];
@@ -89,7 +91,6 @@ static core_status_t _control(
     uint32_t size, value;
     size_t capacity;
     core_status_t status = CORE_OK;
-    (void) job;
     (void) caller;
     (void) resource;
 
@@ -101,8 +102,9 @@ static core_status_t _control(
         if (input_size != 0)
             return CORE_ERROR_INVALID_ARGUMENT;
         return op == DISPLAY_OP_MODE_INFO
-                   ? core_rsrc_copy_out(&settings, sizeof(settings), out_bytes, out_size)
+                   ? core_rsrc_copy_out(job, &settings, sizeof(settings), out_bytes, out_size)
                    : core_rsrc_copy_out(
+                         job,
                          display->modes,
                          display->mode_count * sizeof(*display->modes),
                          out_bytes,
@@ -136,7 +138,7 @@ static core_status_t _control(
             return CORE_OK;
         hal_lock_acquire(&_lock);
         if (op == DISPLAY_OP_READ)
-            status = core_rsrc_copy_out(display->buffer + offset, size, out_bytes, out_size);
+            status = core_rsrc_copy_out(job, display->buffer + offset, size, out_bytes, out_size);
         else
             memcpy(display->buffer + offset, (const uint8_t *) input + sizeof(offset), size);
         hal_lock_release(&_lock);
@@ -153,10 +155,16 @@ static core_status_t _describe(
         job, context, NULL, resource, DISPLAY_OP_MODE_INFO, NULL, 0, UINT32_MAX, bytes, size);
 }
 
+static void _destroy(void *context)
+{
+    _display_t *display = context;
+    mem_free(display->allocator, display, display->size);
+}
+
 bool framebuffer_mount_displays(core_t *core)
 {
     static const core_rsrc_ops_t ops
-        = {.resolve = _resolve, .describe = _describe, .control = _control, .destroy = core_free};
+        = {.resolve = _resolve, .describe = _describe, .control = _control, .destroy = _destroy};
     const struct limine_framebuffer_response *response = limine_framebuffer_request.response;
     uint64_t index;
     if (response == NULL || response->framebuffer_count == 0
@@ -180,9 +188,12 @@ bool framebuffer_mount_displays(core_t *core)
         count = response->revision >= 1 ? fb->mode_count : 0;
         if (count >= (UINT32_MAX - sizeof(*display)) / sizeof(*display->modes))
             return false;
-        display = core_malloc(sizeof(*display) + (size_t) (count + 1u) * sizeof(*display->modes));
+        size_t size = sizeof(*display) + (size_t) (count + 1u) * sizeof(*display->modes);
+        display = mem_alloc(core_allocator(core), size);
         if (display == NULL)
             return false;
+        display->allocator = core_allocator(core);
+        display->size = size;
         display->scale = settings.scale;
         display->buffer = fb->address;
         display->mode_count = 1;
@@ -212,7 +223,7 @@ bool framebuffer_mount_displays(core_t *core)
         memmove(path + sizeof("/device/display/") - 1u, digits, strlen(digits) + 1u);
         status = core_rsrc_mount(core, path, &ops, display);
         if (status != CORE_OK) {
-            core_free(display);
+            _destroy(display);
             return false;
         }
     }

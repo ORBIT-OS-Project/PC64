@@ -37,21 +37,6 @@ void hal_lock_release(hal_lock_t *lock)
     scheduler_lock_release(lock);
 }
 
-void *core_malloc(size_t size)
-{
-    return kmalloc(size);
-}
-
-void core_free(void *pointer)
-{
-    kfree(pointer);
-}
-
-void *core_realloc(void *pointer, size_t size)
-{
-    return krealloc(pointer, size);
-}
-
 core_status_t hal_worker_start(void (*run)(void *), void *context)
 {
     if (run == NULL)
@@ -122,7 +107,7 @@ __attribute__((noreturn)) void kmain(void)
 
     pmm_init();
     vmm_init();
-    if (!heap_init(10)) {
+    if (!heap_init()) {
         debug_log("Failed to initialize the kernel heap\n");
         for (;;)
             asm_hlt();
@@ -132,7 +117,7 @@ __attribute__((noreturn)) void kmain(void)
     gdt_init();
     idt_init();
 
-    if (!core_init(&core)) {
+    if (!core_init(&core, heap_allocator())) {
         debug_log("%s", "Failed to initialize SYSTEM\n");
         for (;;)
             asm_hlt();

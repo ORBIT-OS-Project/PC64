@@ -9,9 +9,8 @@
 #include <memory/heap.h>
 #include <sse.h>
 #include <stdint.h>
-#include <string.h>
 
-#define HAL_CONTEXT_STACK_SIZE (16u * 1024u)
+#define HAL_CONTEXT_SIZE (16u * 1024u)
 
 struct _hal_context
 {
@@ -35,26 +34,24 @@ __attribute__((noreturn)) void hal_context_entry(void *argument)
 hal_context_t *hal_context_create(void (*entry)(void *), void *argument)
 {
     uintptr_t *stack;
-    hal_context_t *context = kmalloc(
-        sizeof(*context) + (entry != NULL ? HAL_CONTEXT_STACK_SIZE : 0));
+    hal_context_t *context = mem_alloc(heap_allocator(), HAL_CONTEXT_SIZE);
     if (context == NULL)
         return NULL;
-    memset(context, 0, sizeof(*context));
     sse_save(context->sse_state);
     if (entry == NULL)
         return context;
-    stack = (uintptr_t *) ((uint8_t *) (context + 1) + HAL_CONTEXT_STACK_SIZE);
+    stack = (uintptr_t *) ((uint8_t *) context + HAL_CONTEXT_SIZE);
 
     /* Layout consumed by task_context_switch before it reaches the bootstrap. */
     *--stack = 0; /* Unused return address; preserves SysV stack alignment. */
     *--stack = (uintptr_t) hal_context_bootstrap;
     *--stack = asm_read_rflags() | (1U << 9); /* RFLAGS.IF */
-    *--stack = 0; /* RBP */
-    *--stack = 0; /* RBX */
-    *--stack = (uintptr_t) context; /* R12: bootstrap argument */
-    *--stack = 0; /* R13 */
-    *--stack = 0; /* R14 */
-    *--stack = 0; /* R15 */
+    *--stack = 0;                             /* RBP */
+    *--stack = 0;                             /* RBX */
+    *--stack = (uintptr_t) context;           /* R12: bootstrap argument */
+    *--stack = 0;                             /* R13 */
+    *--stack = 0;                             /* R14 */
+    *--stack = 0;                             /* R15 */
 
     context->stack_pointer = (uintptr_t) stack;
     context->entry = entry;
@@ -64,7 +61,7 @@ hal_context_t *hal_context_create(void (*entry)(void *), void *argument)
 
 void hal_context_destroy(hal_context_t *context)
 {
-    kfree(context);
+    mem_free(heap_allocator(), context, HAL_CONTEXT_SIZE);
 }
 
 void hal_context_switch(hal_context_t *from, hal_context_t *to)

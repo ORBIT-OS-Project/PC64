@@ -84,16 +84,20 @@ bool start_debug_serial(serial_port_t port)
     return false;
 }
 
+static void *_console_alloc(size_t size)
+{
+    return mem_alloc(heap_allocator(), size);
+}
+
 static void _console_free(void *pointer, size_t size)
 {
-    (void) size;
-    kfree(pointer);
+    mem_free(heap_allocator(), pointer, size);
 }
 
 bool start_debug_console(struct limine_framebuffer *fb)
 {
     _fb_ctx = flanterm_fb_init(
-        kmalloc,
+        _console_alloc,
         _console_free,
         (uint32_t *) fb->address,
         fb->width,
