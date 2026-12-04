@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0
  */
 
+#include <CORE/timer.h>
 #include <interrupts/idt.h>
 #include <interrupts/timer.h>
 #include <tasking/scheduler.h>
@@ -17,21 +18,25 @@
 #define PIT_DIVISOR (PIT_INPUT_HZ / TIMER_FREQUENCY_HZ)
 
 static volatile uint64_t _ticks;
+static core_t *_core;
 
-static void timer_irq(interrupt_registers_t *regs)
+static void _timer_irq(interrupt_registers_t *regs)
 {
     (void) regs;
     _ticks++;
+    core_timer_tick(_core, 1);
     scheduler_tick(_ticks);
 }
 
-void timer_init(void)
+void timer_init(core_t *core)
 {
     _ticks = 0;
+    _core = core;
+    core_timer_set_frequency(core, TIMER_FREQUENCY_HZ);
     asm_outb(PIT_RATE_GENERATOR, PIT_COMMAND);
     asm_outb((uint8_t) PIT_DIVISOR, PIT_CHANNEL0);
     asm_outb((uint8_t) (PIT_DIVISOR >> 8), PIT_CHANNEL0);
-    irq_register_handler(0, timer_irq);
+    irq_register_handler(0, _timer_irq);
 }
 
 uint64_t timer_get_ticks(void)

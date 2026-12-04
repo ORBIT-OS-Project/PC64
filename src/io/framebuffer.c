@@ -174,7 +174,7 @@ bool framebuffer_mount_displays(core_t *core)
         struct limine_framebuffer *fb = response->framebuffers[index];
         display_settings_t settings;
         _display_t *display;
-        char path[] = "/device/display/0000000000";
+        char path[] = "device://display/0000000000";
         char *digits = path + sizeof(path) - 1u;
         uint32_t number = (uint32_t) index;
         uint64_t count;
@@ -220,7 +220,7 @@ bool framebuffer_mount_displays(core_t *core)
             *--digits = '0' + number % 10u;
             number /= 10u;
         } while (number != 0);
-        memmove(path + sizeof("/device/display/") - 1u, digits, strlen(digits) + 1u);
+        memmove(path + sizeof("device://display/") - 1u, digits, strlen(digits) + 1u);
         status = core_rsrc_mount(core, path, &ops, display);
         if (status != CORE_OK) {
             _destroy(display);

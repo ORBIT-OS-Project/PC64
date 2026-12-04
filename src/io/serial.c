@@ -203,5 +203,5 @@ static const core_rsrc_ops_t _ops = {
 
 core_status_t serial_device_mount(core_t *core)
 {
-    return core_rsrc_mount(core, "/device", &_ops, NULL);
+    return core_rsrc_mount(core, "device://", &_ops, NULL);
 }

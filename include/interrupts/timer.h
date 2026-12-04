@@ -6,11 +6,12 @@
 #ifndef PC_TIMER_H
 #define PC_TIMER_H
 
+#include <CORE/core.h>
 #include <stdint.h>
 
 #define TIMER_FREQUENCY_HZ 1000U
 
-void timer_init(void);
+void timer_init(core_t *core);
 uint64_t timer_get_ticks(void);
 
 #endif

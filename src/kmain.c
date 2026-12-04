@@ -127,7 +127,7 @@ __attribute__((noreturn)) void kmain(void)
         for (;;)
             asm_hlt();
     }
-    tmpfs_root = core_tmpfs_mount(&core, "/file/system");
+    tmpfs_root = core_tmpfs_mount(&core, "file://system");
     initrd = limine_module_request.response->modules[0];
     if (tmpfs_root == NULL || initrd == NULL || initrd->size == 0
         || core_tmpfs_from_initrd(tmpfs_root, initrd->address, initrd->size) != CORE_OK) {
@@ -145,7 +145,7 @@ __attribute__((noreturn)) void kmain(void)
         for (;;)
             asm_hlt();
     }
-    timer_init();
+    timer_init(&core);
     interrupts_enable();
 
     if (serial_device_mount(&core) != CORE_OK) {
@@ -154,7 +154,7 @@ __attribute__((noreturn)) void kmain(void)
             asm_hlt();
     }
 
-    if (!gui_desktop_launch(&core, "/device/display/0")) {
+    if (!gui_desktop_launch(&core, "device://display/0")) {
         debug_log("%s", "Failed to launch the SYSTEM desktop\n");
         for (;;)
             asm_hlt();
