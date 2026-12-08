@@ -7,6 +7,7 @@
 #include <CORE/rsmgr.h>
 #include <GFX/display.h>
 #include <boot/boot.h>
+#include <io/debug.h>
 #include <io/framebuffer.h>
 #include <limine.h>
 #include <limits.h>
@@ -226,6 +227,13 @@ bool framebuffer_mount_displays(core_t *core)
             _destroy(display);
             return false;
         }
+        debug_log(
+            "Mounted %s (%ux%u, %u bpp, %u modes)\n",
+            path,
+            (unsigned int) settings.width,
+            (unsigned int) settings.height,
+            (unsigned int) settings.bpp,
+            (unsigned int) display->mode_count);
     }
     return true;
 }

@@ -87,6 +87,7 @@ static void _set_pat(void)
     uint64_t pat_value = 0x0007050100070406;
     _asm_write_msr(0x277, pat_value);
     _pat_supported = true;
+    debug_log("PAT enabled\n");
 }
 
 static inline void *_get_next_level(page_table_t *pt, uint64_t index)
@@ -109,7 +110,7 @@ void vmm_init(void)
 {
     _pt_top_level = pmm_alloc(1);
     if (_pt_top_level == NULL) {
-        debug_log("Failed to initialize the VMM");
+        debug_log("Failed to initialize the VMM\n");
         while (1)
             __asm__("hlt");
     }
@@ -167,6 +168,7 @@ void vmm_init(void)
             __asm__("hlt");
     }
     asm_write_cr3(kernel_cr3);
+    debug_log("VMM initialized: CR3 = 0x%x\n", kernel_cr3);
 }
 
 static void vmm_map(uintptr_t cr3, uintptr_t virt, uintptr_t phys, size_t flags)

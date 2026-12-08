@@ -11,7 +11,8 @@
 
 #define TIMER_FREQUENCY_HZ 1000U
 
-void timer_init(core_t *core);
+void timer_init(void);
+void timer_attach_core(core_t *core);
 uint64_t timer_get_ticks(void);
 
 #endif

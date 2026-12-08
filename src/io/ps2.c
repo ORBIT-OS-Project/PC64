@@ -7,6 +7,7 @@
 #include <CORE/hal.h>
 #include <interrupts/idt.h>
 #include <interrupts/pic.h>
+#include <io/debug.h>
 #include <io/ps2.h>
 
 #include <INPUT/input.h>
@@ -316,7 +317,11 @@ bool ps2_init(core_t *core)
     irq_register_handler(PS2_MOUSE_IRQ_LINE, _irq);
     _write(PS2_COMMAND_PORT, PS2_WRITE_CONFIG);
     _write(PS2_DATA_PORT, configuration | PS2_KEYBOARD_IRQ | PS2_MOUSE_IRQ);
+    uintptr_t flags = asm_read_rflags();
+    asm_cli();
     _irq(NULL);
+    asm_write_rflags(flags);
+    debug_log("PS/2 keyboard and mouse initialized\n");
     return true;
 fail:
     core_rsrc_task_destroy(&_client);
@@ -334,4 +339,5 @@ void ps2_stop(void)
         asm_hlt();
     core_rsrc_task_destroy(&_client);
     hal_signal_destroy(_signal);
+    debug_log("PS/2 input stopped\n");
 }

@@ -4,6 +4,7 @@
  */
 
 #include <boot/boot.h>
+#include <io/debug.h>
 #include <memory/mmap.h>
 
 #include <stddef.h>
@@ -32,15 +33,14 @@ __attribute__((used, section(".limine_requests"))) static volatile struct limine
 bool boot_validate(void)
 {
     return LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision)
-        && limine_mmap_request.response != NULL
-        && limine_hhdm_request.response != NULL
-        && limine_kernel_address_request.response != NULL
-        && limine_paging_request.response != NULL
-        && limine_paging_request.response->mode == LIMINE_PAGING_MODE_X86_64_4LVL
-        && limine_framebuffer_request.response != NULL
-        && limine_framebuffer_request.response->framebuffer_count > 0
-        && limine_module_request.response != NULL
-        && limine_module_request.response->module_count > 0;
+           && limine_mmap_request.response != NULL && limine_hhdm_request.response != NULL
+           && limine_kernel_address_request.response != NULL
+           && limine_paging_request.response != NULL
+           && limine_paging_request.response->mode == LIMINE_PAGING_MODE_X86_64_4LVL
+           && limine_framebuffer_request.response != NULL
+           && limine_framebuffer_request.response->framebuffer_count > 0
+           && limine_module_request.response != NULL
+           && limine_module_request.response->module_count > 0;
 }
 
 static mmap_type_t _map_type_from_limine_type(uint64_t type)
@@ -77,6 +77,6 @@ bool boot_init_memory_map(void)
             || !mmap_add_entry(entry->base, entry->length, _map_type_from_limine_type(entry->type)))
             return false;
     }
+    debug_log("Memory map initialized with %u entries\n", mmap_entry_count);
     return true;
 }
-

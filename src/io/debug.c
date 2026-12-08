@@ -146,6 +146,18 @@ void _debug_log_fmt(const char *format, ...)
             case 'd':
                 _debug_logd(va_arg(args, int));
                 break;
+            case 'u':
+                _debug_logu64(va_arg(args, unsigned int));
+                break;
+            case 'l':
+                if (format[1] == 'u') {
+                    format++;
+                    _debug_logu64(va_arg(args, uint64_t));
+                } else if (format[1] == 'x') {
+                    format++;
+                    _debug_logx(va_arg(args, uintptr_t));
+                }
+                break;
             case 'x':
                 _debug_logx(va_arg(args, uintptr_t));
                 break;

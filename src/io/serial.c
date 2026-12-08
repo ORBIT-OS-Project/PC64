@@ -6,6 +6,7 @@
 #include <CORE/fs.h>
 #include <CORE/hal.h>
 #include <CORE/rsmgr.h>
+#include <io/debug.h>
 #include <io/serial.h>
 
 #include <asm.h>
@@ -203,5 +204,8 @@ static const core_rsrc_ops_t _ops = {
 
 core_status_t serial_device_mount(core_t *core)
 {
-    return core_rsrc_mount(core, "device://", &_ops, NULL);
+    core_status_t status = core_rsrc_mount(core, "device://", &_ops, NULL);
+    if (status == CORE_OK)
+        debug_log("Mounted device://serial\n");
+    return status;
 }

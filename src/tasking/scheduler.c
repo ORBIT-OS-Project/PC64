@@ -7,6 +7,7 @@
 
 #include <CORE/hal.h>
 #include <asm.h>
+#include <io/debug.h>
 #include <memory/heap.h>
 #include <sse.h>
 #include <stdbool.h>
@@ -44,9 +45,13 @@ static task_t *_next_ready_task(void)
 
 void scheduler_init(void)
 {
+    uintptr_t flags = asm_read_rflags();
+    asm_cli();
     _current = task_list();
     _current->state = TASK_RUNNING;
     sse_save(_current->sse_state);
+    asm_write_rflags(flags);
+    debug_log("Scheduler initialized (time slice: %u ms)\n", TASK_TIME_SLICE_TICKS);
 }
 
 static bool _switch_task(void)
@@ -92,6 +97,8 @@ void scheduler_lock_release(scheduler_lock_t *lock)
 void scheduler_tick(uint64_t tick)
 {
     _current_tick = tick;
+    if (_current == NULL)
+        return;
     ++_slice_ticks;
     if ((_current == task_list() || _current->state != TASK_RUNNING
          || _slice_ticks >= TASK_TIME_SLICE_TICKS)

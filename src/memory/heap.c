@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0
  */
 
+#include <io/debug.h>
 #include <memory/heap.h>
 #include <memory/pmm.h>
 #include <memory/vmm.h>
@@ -40,6 +41,11 @@ bool heap_init(void)
         else
             pages /= 2u;
     }
+    if (total != 0)
+        debug_log(
+            "Kernel heap initialized: %lu pages (%lu KiB)\n",
+            (uint64_t) total,
+            (uint64_t) (total * (PAGE_SIZE / 1024)));
     return total != 0;
 }
 

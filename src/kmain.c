@@ -53,12 +53,14 @@ uint64_t hal_monotonic_ms(void)
 
 void hal_shutdown(core_t *core)
 {
+    debug_log("Shutdown requested\n");
     core_stop(core);
 }
 
 void hal_reboot(core_t *core)
 {
     (void) core;
+    debug_log("Reboot requested\n");
     asm_outb(RESET_CONTROL_SYSTEM_RESET, RESET_CONTROL_PORT);
     for (;;)
         asm_hlt();
@@ -95,6 +97,7 @@ __attribute__((noreturn)) static void _shutdown(struct limine_framebuffer *frame
         gfx_draw_text(&fb, x, y, message, 0x00ffaa00u);
     }
 
+    debug_log("System halted\n");
     for (;;)
         asm_hlt();
 }
@@ -108,6 +111,13 @@ __attribute__((noreturn)) void kmain(void)
     sse_init();
 
     start_debug_serial(SERIAL_COM1);
+    debug_log("ORBIT PC64 booting\n");
+    gdt_init();
+    idt_init();
+    timer_init();
+    interrupts_enable();
+    debug_log("Interrupts enabled\n");
+
     if (!boot_validate() || !boot_init_memory_map()) {
         debug_log("Missing or unsupported Limine boot responses\n");
         for (;;)
@@ -122,14 +132,15 @@ __attribute__((noreturn)) void kmain(void)
         for (;;)
             asm_hlt();
     }
-    gdt_init();
-    idt_init();
 
     if (!core_init(&core, heap_allocator())) {
         debug_log("%s", "Failed to initialize SYSTEM\n");
         for (;;)
             asm_hlt();
     }
+    debug_log("SYSTEM core initialized\n");
+    timer_attach_core(&core);
+
     if (!framebuffer_mount_displays(&core)) {
         debug_log("Failed to mount display devices\n");
         for (;;)
@@ -143,6 +154,7 @@ __attribute__((noreturn)) void kmain(void)
         for (;;)
             asm_hlt();
     }
+    debug_log("Mounted file://system from initrd (%lu bytes)\n", (uint64_t) initrd->size);
     scheduler_init();
 
     if (input_init(&core) != CORE_OK || !ps2_init(&core)) {
@@ -150,8 +162,6 @@ __attribute__((noreturn)) void kmain(void)
         for (;;)
             asm_hlt();
     }
-    timer_init(&core);
-    interrupts_enable();
 
     if (serial_device_mount(&core) != CORE_OK) {
         debug_log("%s", "Failed to mount serial device\n");
@@ -159,6 +169,7 @@ __attribute__((noreturn)) void kmain(void)
             asm_hlt();
     }
 
+    debug_log("Launching SYSTEM desktop on device://display/0\n");
     if (!gui_desktop_launch(&core, "device://display/0")) {
         debug_log("%s", "Failed to launch the SYSTEM desktop\n");
         for (;;)
@@ -166,6 +177,7 @@ __attribute__((noreturn)) void kmain(void)
     }
 
     ps2_stop();
+    timer_attach_core(NULL);
     core_deinit(&core);
     _shutdown(tag);
 }

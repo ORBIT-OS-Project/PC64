@@ -118,6 +118,13 @@ void pmm_init(void)
     _mark_pages_used(0, 1);
     _mark_pages_used(bitmap_phys / PAGE_SIZE, _align_up(_bitmap_size, PAGE_SIZE) / PAGE_SIZE);
     _next_alloc_byte = 0;
+    size_t free_pages = pmm_free_pages();
+    debug_log(
+        "PMM initialized: %lu free pages (%lu KiB), bitmap at 0x%x (%lu bytes)\n",
+        (uint64_t) free_pages,
+        (uint64_t) (free_pages * (PAGE_SIZE / 1024)),
+        bitmap_phys,
+        (uint64_t) _bitmap_size);
 }
 
 void *pmm_alloc(size_t pages)

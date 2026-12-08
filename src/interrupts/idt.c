@@ -159,6 +159,7 @@ void idt_init(void)
 
     idt_flush();
     pic_init();
+    debug_log("IDT and PIC initialized\n");
 }
 
 static const char *error_messages[] = {

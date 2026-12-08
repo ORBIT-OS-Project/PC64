@@ -4,6 +4,7 @@
  */
 
 #include <gdt.h>
+#include <io/debug.h>
 
 static gdt_t gdt = {0};
 gdtr_t gdtr = {0};
@@ -20,6 +21,7 @@ void gdt_init(void)
     gdtr.base = (uint64_t) &gdt;
 
     gdt_flush();
+    debug_log("GDT initialized\n");
 }
 
 static void gdt_set_gate(int index, uint32_t base, uint32_t limit, uint8_t access, uint8_t gran)
