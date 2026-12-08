@@ -77,60 +77,22 @@ static inline void *_process_byte(
     return NULL;
 }
 
-static const char *_get_mmap_type(uint32_t t)
-{
-    switch (t) {
-    case MMAP_USABLE:
-        return "Usable";
-    case MMAP_RESERVED:
-        return "Reserved";
-    case MMAP_ACPI_RECLAIMABLE:
-        return "ACPI Reclaimable";
-    case MMAP_ACPI_NVS:
-        return "ACPI NVS";
-    case MMAP_BAD_MEMORY:
-        return "Bad Memory";
-    case MMAP_BOOTLOADER_RECLAIMABLE:
-        return "Bootloader Reclaimable";
-    case MMAP_EXECUTABLE_AND_MODULES:
-        return "Kernel and Modules";
-    case MMAP_FRAMEBUFFER:
-        return "Framebuffer";
-    default:
-        return "Unknown";
-    }
-}
-
 void pmm_init(void)
 {
-    debug_log("Initializing PMM\n");
-
-    debug_log("Number of memory map entries: %d\n", mmap_entry_count);
-
-    /* Limine reserves the kernel, modules and bootloader in the memory map. */
     const mmap_entry_t *biggest = NULL;
-    size_t physical_memory_size = 0;
     uintptr_t physical_memory_end = 0;
     for (size_t i = 0; i < mmap_entry_count; i++) {
         const mmap_entry_t *entry = &mmap_entries[i];
-        debug_log(
-            "\tMmap Entry %d (type: %s, base: 0x%x, length: %d bytes)\n",
-            i,
-            _get_mmap_type(entry->type),
-            (uintptr_t) entry->base,
-            (uint32_t) entry->length);
         if (entry->type == MMAP_USABLE) {
             if (biggest == NULL || entry->length > biggest->length)
                 biggest = entry;
-            physical_memory_size += entry->length;
             if (entry->base + entry->length > physical_memory_end)
                 physical_memory_end = entry->base + entry->length;
         }
     }
-    debug_log("Found %d MB of physical memory\n", physical_memory_size / 1048576);
 
     _bitmap_page_count = physical_memory_end / PAGE_SIZE;
-    _bitmap_size = (_bitmap_page_count + 7) / 8; /* Round up division */
+    _bitmap_size = (_bitmap_page_count + 7) / 8;
     uintptr_t bitmap_phys = biggest != NULL ? _align_up(biggest->base, PAGE_SIZE) : 0;
     if (biggest == NULL || bitmap_phys == 0
         || bitmap_phys + _align_up(_bitmap_size, PAGE_SIZE) > biggest->base + biggest->length) {
@@ -142,7 +104,6 @@ void pmm_init(void)
     _bitmap = vmm_get_hhdm_addr((void *) bitmap_phys);
     _bitmap_end = _bitmap + _bitmap_size;
 
-    debug_log("Initializing the bitmap...\n");
     for (size_t i = 0; i < _bitmap_size; i++)
         _bitmap[i] = 0xFF;
     for (size_t i = 0; i < mmap_entry_count; i++) {
@@ -157,8 +118,6 @@ void pmm_init(void)
     _mark_pages_used(0, 1);
     _mark_pages_used(bitmap_phys / PAGE_SIZE, _align_up(_bitmap_size, PAGE_SIZE) / PAGE_SIZE);
     _next_alloc_byte = 0;
-
-    debug_log("PMM initialized\n");
 }
 
 void *pmm_alloc(size_t pages)

@@ -5,49 +5,24 @@
 
 #include <interrupts/timer.h>
 #include <io/debug.h>
-#include <memory/heap.h>
 #include <tasking/spinlock.h>
 
-#include <flanterm_backends/fb.h>
 #include <stdarg.h>
 #include <stdint.h>
 
-/*
- * Debug serial port.
- * Set to 0 by default when the serial port is not initialized.
- */
 static serial_port_t _debug_port = 0;
-
 static spinlock_t _debug_lock = SPINLOCK_INIT;
-
-/*
- * Flanterm context.
- * Set to NULL by default when the framebuffer is not initialized.
- */
-struct flanterm_context *_fb_ctx = NULL;
 
 static inline void _debug_write_char(char c)
 {
     if (_debug_port)
         write_serial(_debug_port, c);
-    if (_fb_ctx != NULL) {
-        if (c == '\n')
-            flanterm_write(_fb_ctx, "\r", 1);
-        flanterm_write(_fb_ctx, &c, 1);
-    }
 }
 
 static inline void _debug_write_string(const char *str)
 {
     if (_debug_port)
         write_string(_debug_port, str);
-    if (_fb_ctx != NULL) {
-        for (size_t i = 0; str[i] != '\0'; i++) {
-            if (str[i] == '\n')
-                flanterm_write(_fb_ctx, "\r", 1);
-            flanterm_write(_fb_ctx, &str[i], 1);
-        }
-    }
 }
 
 static inline void _debug_logu64(uint64_t value)
@@ -78,62 +53,9 @@ bool start_debug_serial(serial_port_t port)
 {
     if (init_serial(port)) {
         _debug_port = port;
-        debug_log("Started serial debugging\n");
         return true;
     }
     return false;
-}
-
-static void *_console_alloc(size_t size)
-{
-    return mem_alloc(heap_allocator(), size);
-}
-
-static void _console_free(void *pointer, size_t size)
-{
-    mem_free(heap_allocator(), pointer, size);
-}
-
-bool start_debug_console(struct limine_framebuffer *fb)
-{
-    _fb_ctx = flanterm_fb_init(
-        _console_alloc,
-        _console_free,
-        (uint32_t *) fb->address,
-        fb->width,
-        fb->height,
-        fb->pitch,
-        fb->red_mask_size,
-        fb->red_mask_shift,
-        fb->green_mask_size,
-        fb->green_mask_shift,
-        fb->blue_mask_size,
-        fb->blue_mask_shift,
-        NULL,
-        NULL,
-        NULL,
-        NULL,
-        NULL,
-        NULL,
-        NULL,
-        NULL,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        true);
-    return _fb_ctx != NULL;
-}
-
-void stop_debug_console(void)
-{
-    if (_fb_ctx != NULL) {
-        flanterm_deinit(_fb_ctx, _console_free);
-        _fb_ctx = NULL;
-    }
 }
 
 static inline void _debug_logd(int d)
@@ -158,7 +80,6 @@ static inline void _debug_logd(int d)
             buffer[i++] = '-';
     }
 
-    /* Reverse the string */
     for (int j = 0; j < i / 2; j++) {
         char tmp = buffer[j];
         buffer[j] = buffer[i - j - 1];
@@ -187,7 +108,6 @@ static inline void _debug_logx(uintptr_t x)
         }
     }
 
-    /* Reverse the string */
     for (int j = 0; j < i / 2; j++) {
         char tmp = buffer[j];
         buffer[j] = buffer[i - j - 1];
@@ -214,7 +134,6 @@ void _debug_log_fmt(const char *format, ...)
     while (*format != '\0') {
         if (*format == '%') {
             format++;
-            /* TODO: Add more format specifiers */
             switch (*format) {
             case 's': {
                 const char *str = va_arg(args, const char *);

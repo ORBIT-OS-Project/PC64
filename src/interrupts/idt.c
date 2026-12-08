@@ -3,12 +3,15 @@
  * SPDX-License-Identifier: GPL-3.0
  */
 
+#include <boot/boot.h>
 #include <interrupts/idt.h>
 #include <interrupts/pic.h>
 #include <io/debug.h>
+#include <memory/heap.h>
 
 #include <asm.h>
 #include <flanterm.h>
+#include <flanterm_backends/fb.h>
 #include <string.h>
 
 typedef struct
@@ -100,7 +103,6 @@ static void idt_flush(void)
 
 void idt_init(void)
 {
-    debug_log("Initializing the x86_64 IDT...\n");
     _idtr.limit = sizeof(_idt_entries) - 1;
     _idtr.base = (uintptr_t) &_idt_entries;
     memset(&_idt_entries, 0, sizeof(_idt_entries));
@@ -155,10 +157,8 @@ void idt_init(void)
     idt_set_gate(46, (void *) _irq14, IDT_TYPE_INTERRUPT);
     idt_set_gate(47, (void *) _irq15, IDT_TYPE_INTERRUPT);
 
-    debug_log("Flushing the IDT...\n");
     idt_flush();
     pic_init();
-    debug_log("IDT initialized\n");
 }
 
 static const char *error_messages[] = {
@@ -257,8 +257,58 @@ void interrupts_enable(void)
         asm_sti();
 }
 
-extern struct flanterm_context *_fb_ctx;
+static struct flanterm_context *_fb_ctx = NULL;
 static size_t _rows, _cols;
+
+static void *_bsod_alloc(size_t size)
+{
+    return mem_alloc(heap_allocator(), size);
+}
+
+static void _bsod_free(void *pointer, size_t size)
+{
+    mem_free(heap_allocator(), pointer, size);
+}
+
+static bool _bsod_init(void)
+{
+    if (_fb_ctx != NULL)
+        return true;
+    if (limine_framebuffer_request.response == NULL
+        || limine_framebuffer_request.response->framebuffer_count == 0)
+        return false;
+    struct limine_framebuffer *fb = limine_framebuffer_request.response->framebuffers[0];
+    _fb_ctx = flanterm_fb_init(
+        _bsod_alloc,
+        _bsod_free,
+        (uint32_t *) fb->address,
+        fb->width,
+        fb->height,
+        fb->pitch,
+        fb->red_mask_size,
+        fb->red_mask_shift,
+        fb->green_mask_size,
+        fb->green_mask_shift,
+        fb->blue_mask_size,
+        fb->blue_mask_shift,
+        NULL,
+        NULL,
+        NULL,
+        NULL,
+        NULL,
+        NULL,
+        NULL,
+        NULL,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        0,
+        true);
+    return _fb_ctx != NULL;
+}
 
 static const char _start_escape[] = "\033[38;5;250;48;5;21m\033[2J\033[H\033[?25l";
 static const char _text_color[] = "\x1b[38;5;250;48;5;21m";
@@ -328,7 +378,7 @@ static void _dump_registers(struct interrupt_registers *regs)
 
 static void panic(const char *message, struct interrupt_registers *regs)
 {
-    if (!_fb_ctx)
+    if (!_bsod_init())
         return;
 
     flanterm_get_dimensions(_fb_ctx, &_cols, &_rows);

@@ -107,9 +107,6 @@ static inline void *_get_next_level(page_table_t *pt, uint64_t index)
 
 void vmm_init(void)
 {
-    debug_log("Initializing VMM...\n");
-    debug_log("Using Level-4 paging\n");
-
     _pt_top_level = pmm_alloc(1);
     if (_pt_top_level == NULL) {
         debug_log("Failed to initialize the VMM");
@@ -170,9 +167,6 @@ void vmm_init(void)
             __asm__("hlt");
     }
     asm_write_cr3(kernel_cr3);
-
-    debug_log("The page table is located at 0x%x\n", (uintptr_t) _pt_top_level);
-    debug_log("Initialized VMM\n");
 }
 
 static void vmm_map(uintptr_t cr3, uintptr_t virt, uintptr_t phys, size_t flags)

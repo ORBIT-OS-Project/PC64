@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0
  */
 
+#include <GFX/gfx.h>
 #include <GUI/desktop.h>
 #include <INPUT/input.h>
 #include <boot/boot.h>
@@ -20,7 +21,6 @@
 #include <CORE/rsmgr.h>
 #include <TMPFS/tmpfs.h>
 #include <asm.h>
-#include <flanterm.h>
 #include <gdt.h>
 #include <sse.h>
 
@@ -66,25 +66,35 @@ void hal_reboot(core_t *core)
 
 __attribute__((noreturn)) static void _shutdown(struct limine_framebuffer *framebuffer)
 {
-    extern struct flanterm_context *_fb_ctx;
     static const char message[] = "It's now safe to turn off your computer.";
-    size_t rows, cols;
+    display_settings_t settings = {
+        .mode = DISPLAY_MODE_TRUECOLOR,
+        .width = framebuffer->width,
+        .height = framebuffer->height,
+        .pitch = framebuffer->pitch,
+        .bpp = framebuffer->bpp,
+        .scale = 1,
+        .format.truecolor = {
+            .red_shift = framebuffer->red_mask_shift,
+            .red_size = framebuffer->red_mask_size,
+            .green_shift = framebuffer->green_mask_shift,
+            .green_size = framebuffer->green_mask_size,
+            .blue_shift = framebuffer->blue_mask_shift,
+            .blue_size = framebuffer->blue_mask_size,
+        },
+    };
+    gfx_framebuffer_t fb;
 
     interrupts_disable();
 
-    if (!start_debug_console(framebuffer))
-        goto halt;
+    if (gfx_framebuffer_init(&fb, &settings, (uint8_t *) framebuffer->address)) {
+        int text_w = gfx_text_width(message);
+        int x = fb.ui_width > text_w ? (fb.ui_width - text_w) / 2 : 0;
+        int y = fb.ui_height > GFX_TEXT_HEIGHT ? (fb.ui_height - GFX_TEXT_HEIGHT) / 2 : 0;
+        gfx_fill_area(&fb, 0, 0, fb.ui_width, fb.ui_height, GFX_SECONDARY_COLOR);
+        gfx_draw_text(&fb, x, y, message, 0x00ffaa00u);
+    }
 
-    flanterm_get_dimensions(_fb_ctx, &cols, &rows);
-    flanterm_set_text_bg(_fb_ctx, 0, false);
-    flanterm_set_text_fg(_fb_ctx, 3, false);
-    flanterm_clear(_fb_ctx, true);
-    flanterm_write(_fb_ctx, "\033[?25l", sizeof("\033[?25l") - 1);
-    flanterm_set_cursor_pos(_fb_ctx, (cols - sizeof(message) - 1) / 2, rows / 2);
-    flanterm_write(_fb_ctx, message, sizeof(message) - 1);
-    flanterm_flush(_fb_ctx);
-
-halt:
     for (;;)
         asm_hlt();
 }
@@ -112,8 +122,6 @@ __attribute__((noreturn)) void kmain(void)
         for (;;)
             asm_hlt();
     }
-    debug_log("Initialized x86_64 PMM, VMM and heap\n");
-    start_debug_console(tag);
     gdt_init();
     idt_init();
 
@@ -135,10 +143,7 @@ __attribute__((noreturn)) void kmain(void)
         for (;;)
             asm_hlt();
     }
-    debug_log("Loaded %s into tmpfs\n", initrd->path);
     scheduler_init();
-
-    stop_debug_console();
 
     if (input_init(&core) != CORE_OK || !ps2_init(&core)) {
         debug_log("Failed to initialize input devices\n");
