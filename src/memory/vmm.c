@@ -269,3 +269,53 @@ void *vmm_map_hhdm(uintptr_t phys_addr, size_t size, size_t flags)
     spinlock_unlock_irqrestore(&_vmm_lock, interrupts);
     return vmm_get_hhdm_addr((void *) phys_addr);
 }
+
+bool vmm_virt_to_phys(const void *virt_addr, uintptr_t *phys_addr)
+{
+    if (_pt_top_level == NULL || phys_addr == NULL)
+        return false;
+
+    uintptr_t virt = (uintptr_t) virt_addr;
+    bool interrupts = spinlock_lock_irqsave(&_vmm_lock);
+
+    page_table_entry_t pml4e = _pt_top_level->entries[PML4_GET_INDEX(virt)];
+    if (!pml4e.flags.present) {
+        spinlock_unlock_irqrestore(&_vmm_lock, interrupts);
+        return false;
+    }
+
+    page_table_t *pdpt = vmm_get_hhdm_addr((void *) (pml4e.raw & 0x000FFFFFFFFFF000ULL));
+    page_table_entry_t pdpte = pdpt->entries[PML3_GET_INDEX(virt)];
+    if (!pdpte.flags.present) {
+        spinlock_unlock_irqrestore(&_vmm_lock, interrupts);
+        return false;
+    }
+    if (pdpte.flags.huge_page) {
+        *phys_addr = (uintptr_t) ((pdpte.raw & 0x000FFFFFC0000000ULL) | (virt & 0x3FFFFFFFULL));
+        spinlock_unlock_irqrestore(&_vmm_lock, interrupts);
+        return true;
+    }
+
+    page_table_t *pdt = vmm_get_hhdm_addr((void *) (pdpte.raw & 0x000FFFFFFFFFF000ULL));
+    page_table_entry_t pdte = pdt->entries[PML2_GET_INDEX(virt)];
+    if (!pdte.flags.present) {
+        spinlock_unlock_irqrestore(&_vmm_lock, interrupts);
+        return false;
+    }
+    if (pdte.flags.huge_page) {
+        *phys_addr = (uintptr_t) ((pdte.raw & 0x000FFFFFFFE00000ULL) | (virt & 0x1FFFFFULL));
+        spinlock_unlock_irqrestore(&_vmm_lock, interrupts);
+        return true;
+    }
+
+    page_table_t *pt = vmm_get_hhdm_addr((void *) (pdte.raw & 0x000FFFFFFFFFF000ULL));
+    page_table_entry_t pte = pt->entries[PML1_GET_INDEX(virt)];
+    if (!pte.flags.present) {
+        spinlock_unlock_irqrestore(&_vmm_lock, interrupts);
+        return false;
+    }
+
+    *phys_addr = (uintptr_t) ((pte.raw & 0x000FFFFFFFFFF000ULL) | (virt & 0xFFFULL));
+    spinlock_unlock_irqrestore(&_vmm_lock, interrupts);
+    return true;
+}

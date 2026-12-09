@@ -164,6 +164,48 @@ void *pmm_alloc(size_t pages)
     return NULL;
 }
 
+void *pmm_alloc_aligned(size_t pages, size_t align_pages, uintptr_t max_phys)
+{
+    if (pages == 0 || pages > _bitmap_page_count)
+        return NULL;
+    if (align_pages == 0)
+        align_pages = 1;
+    if ((align_pages & (align_pages - 1)) != 0)
+        return NULL;
+
+    size_t max_pages = _bitmap_page_count;
+    if (max_phys != 0 && max_phys / PAGE_SIZE < max_pages)
+        max_pages = max_phys / PAGE_SIZE;
+    if (pages > max_pages)
+        return NULL;
+
+    bool pmm_interrupts = spinlock_lock_irqsave(&_pmm_lock);
+    size_t page = 0;
+    while (page + pages <= max_pages) {
+        if ((page & (align_pages - 1)) != 0) {
+            page = (page + align_pages - 1) & ~(align_pages - 1);
+            continue;
+        }
+        bool ok = true;
+        for (size_t i = 0; i < pages; i++) {
+            size_t p = page + i;
+            if ((_bitmap[p / 8] & (1U << (p % 8))) != 0) {
+                page = (p + 1 + align_pages - 1) & ~(align_pages - 1);
+                ok = false;
+                break;
+            }
+        }
+        if (ok) {
+            void *result = _allocate_pages(page, pages);
+            spinlock_unlock_irqrestore(&_pmm_lock, pmm_interrupts);
+            return result;
+        }
+    }
+
+    spinlock_unlock_irqrestore(&_pmm_lock, pmm_interrupts);
+    return NULL;
+}
+
 size_t pmm_free_pages(void)
 {
     size_t count = 0;

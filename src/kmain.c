@@ -18,6 +18,7 @@
 #include <memory/vmm.h>
 #include <pci/pci.h>
 #include <tasking/scheduler.h>
+#include <usb/usb.h>
 
 #include <CORE/hal.h>
 #include <CORE/rsmgr.h>
@@ -173,6 +174,9 @@ __attribute__((noreturn)) void kmain(void)
             asm_hlt();
     }
 
+    if (!usb_init(&core))
+        debug_log("Failed to initialize USB\n");
+
     if (serial_device_mount(&core) != CORE_OK) {
         debug_log("%s", "Failed to mount serial device\n");
         for (;;)
@@ -186,6 +190,7 @@ __attribute__((noreturn)) void kmain(void)
             asm_hlt();
     }
 
+    usb_stop();
     ps2_stop();
     timer_attach_core(NULL);
     core_deinit(&core);

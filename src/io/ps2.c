@@ -44,7 +44,7 @@
 
 static vm_task_t _client;
 static core_rsrc_handle_t _keyboard, _mouse;
-static bool _stopping, _stopped;
+static bool _initialized, _stopping, _stopped;
 static uint8_t _packet[3];
 static uint8_t _packet_index;
 static hal_signal_t *_signal;
@@ -287,6 +287,11 @@ static bool _open(const char *path, core_rsrc_handle_t *handle)
 bool ps2_init(core_t *core)
 {
     uint8_t configuration;
+    _initialized = false;
+    if (asm_inb(PS2_STATUS_PORT) == 0xFFU) {
+        debug_log("PS/2 controller not present\n");
+        return true;
+    }
     _client.core = core;
     _signal = hal_signal_create();
     if (_signal == NULL)
@@ -321,6 +326,7 @@ bool ps2_init(core_t *core)
     asm_cli();
     _irq(NULL);
     asm_write_rflags(flags);
+    _initialized = true;
     debug_log("PS/2 keyboard and mouse initialized\n");
     return true;
 fail:
@@ -331,6 +337,8 @@ fail:
 
 void ps2_stop(void)
 {
+    if (!_initialized)
+        return;
     pic_set_mask(PS2_KEYBOARD_IRQ_LINE, true);
     pic_set_mask(PS2_MOUSE_IRQ_LINE, true);
     __atomic_store_n(&_stopping, true, __ATOMIC_RELEASE);

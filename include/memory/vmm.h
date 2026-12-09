@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -18,3 +19,4 @@ void vmm_init(void);
 void *vmm_get_hhdm_addr(void *phys_addr);
 void *vmm_get_lhdm_addr(void *virt_addr);
 void *vmm_map_hhdm(uintptr_t phys_addr, size_t size, size_t flags);
+bool vmm_virt_to_phys(const void *virt_addr, uintptr_t *phys_addr);

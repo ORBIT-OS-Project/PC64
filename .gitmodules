@@ -18,3 +18,7 @@
 	path = vendor/uACPI
 	url = https://github.com/uACPI/uACPI
 	shallow = true
+[submodule "vendor/Tendril"]
+	path = vendor/Tendril
+	url = https://github.com/Mintsuki/Tendril
+	shallow = true
