@@ -20,6 +20,33 @@ asm_inb:
     in al, dx
     ret
 
+global asm_outw
+asm_outw:
+    mov eax, edi
+    mov edx, esi
+    out dx, ax
+    ret
+
+global asm_inw
+asm_inw:
+    mov edx, edi
+    xor eax, eax
+    in ax, dx
+    ret
+
+global asm_outl
+asm_outl:
+    mov eax, edi
+    mov edx, esi
+    out dx, eax
+    ret
+
+global asm_inl
+asm_inl:
+    mov edx, edi
+    in eax, dx
+    ret
+
 global asm_sti
 asm_sti:
     sti

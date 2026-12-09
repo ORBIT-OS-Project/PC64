@@ -6,6 +6,7 @@
 #include <GFX/gfx.h>
 #include <GUI/desktop.h>
 #include <INPUT/input.h>
+#include <acpi/acpi.h>
 #include <boot/boot.h>
 #include <interrupts/idt.h>
 #include <interrupts/timer.h>
@@ -61,6 +62,7 @@ void hal_reboot(core_t *core)
 {
     (void) core;
     debug_log("Reboot requested\n");
+    acpi_reboot();
     asm_outb(RESET_CONTROL_SYSTEM_RESET, RESET_CONTROL_PORT);
     for (;;)
         asm_hlt();
@@ -87,6 +89,7 @@ __attribute__((noreturn)) static void _shutdown(struct limine_framebuffer *frame
     };
     gfx_framebuffer_t fb;
 
+    acpi_shutdown();
     interrupts_disable();
 
     if (gfx_framebuffer_init(&fb, &settings, (uint8_t *) framebuffer->address)) {
@@ -156,6 +159,8 @@ __attribute__((noreturn)) void kmain(void)
     }
     debug_log("Mounted file://system from initrd (%lu bytes)\n", (uint64_t) initrd->size);
     scheduler_init();
+    if (!acpi_init())
+        debug_log("ACPI initialization failed\n");
 
     if (input_init(&core) != CORE_OK || !ps2_init(&core)) {
         debug_log("Failed to initialize input devices\n");

@@ -14,6 +14,7 @@ extern volatile struct limine_executable_address_request limine_kernel_address_r
 extern volatile struct limine_paging_mode_request limine_paging_request;
 extern volatile struct limine_module_request limine_module_request;
 extern volatile struct limine_framebuffer_request limine_framebuffer_request;
+extern volatile struct limine_rsdp_request limine_rsdp_request;
 
 bool boot_validate(void);
 bool boot_init_memory_map(void);

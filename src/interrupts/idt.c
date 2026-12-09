@@ -239,8 +239,18 @@ void irq_handler(struct interrupt_registers *regs)
 
 void irq_register_handler(uint8_t num, irq_routine_t handler)
 {
+    if (num >= 16)
+        return;
     _irq_routines[num] = handler;
     pic_set_mask(num, false);
+}
+
+void irq_unregister_handler(uint8_t num)
+{
+    if (num >= 16)
+        return;
+    pic_set_mask(num, true);
+    _irq_routines[num] = NULL;
 }
 
 static uint32_t _interrupt_disable_count = 1;

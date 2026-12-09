@@ -24,6 +24,9 @@ __attribute__((used, section(".limine_requests"))) volatile struct limine_memmap
 __attribute__((used, section(".limine_requests"))) volatile struct limine_module_request
     limine_module_request = {.id = LIMINE_MODULE_REQUEST_ID, .revision = 0};
 
+__attribute__((used, section(".limine_requests"))) volatile struct limine_rsdp_request
+    limine_rsdp_request = {.id = LIMINE_RSDP_REQUEST_ID, .revision = 0};
+
 __attribute__((used, section(".limine_requests_end"))) static volatile uint64_t
     limine_requests_end_marker[] = LIMINE_REQUESTS_END_MARKER;
 

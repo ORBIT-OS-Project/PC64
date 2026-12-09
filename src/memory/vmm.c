@@ -12,6 +12,7 @@
 #include <memory/vmm.h>
 #include <stdint.h>
 #include <string.h>
+#include <tasking/spinlock.h>
 
 __attribute__((used, section(".limine_requests"))) volatile struct limine_hhdm_request
     limine_hhdm_request = {.id = LIMINE_HHDM_REQUEST_ID, .revision = 0};
@@ -30,6 +31,7 @@ __attribute__((used, section(".limine_requests"))) volatile struct limine_paging
 static page_table_t *_pt_top_level;
 static bool _pat_supported;
 static bool _mapping_failed;
+static spinlock_t _vmm_lock = SPINLOCK_INIT;
 
 static void vmm_map_range(
     uintptr_t cr3, uintptr_t virt_addr, uintptr_t phys_addr, size_t size, size_t flags);
@@ -221,4 +223,49 @@ static void vmm_map_range(
     phys_addr &= ~(uintptr_t) (PAGE_SIZE - 1);
     for (size_t i = 0; i < num_pages; i++)
         vmm_map(cr3, virt_addr + i * PAGE_SIZE, phys_addr + i * PAGE_SIZE, flags);
+}
+
+static bool _vmm_ensure_mapped(uintptr_t virt, uintptr_t phys, size_t flags)
+{
+    uint64_t pml4_index = PML4_GET_INDEX(virt);
+    uint64_t pdpt_index = PML3_GET_INDEX(virt);
+    uint64_t pdt_index = PML2_GET_INDEX(virt);
+    uint64_t pt_index = PML1_GET_INDEX(virt);
+    page_table_t *pdpt = _get_next_level(_pt_top_level, pml4_index);
+    if (pdpt == NULL)
+        return false;
+    page_table_t *pdt = _get_next_level(pdpt, pdpt_index);
+    if (pdt == NULL)
+        return false;
+    page_table_t *pt = _get_next_level(pdt, pdt_index);
+    if (pt == NULL)
+        return false;
+    if (!pt->entries[pt_index].flags.present) {
+        pt->entries[pt_index].raw = phys | flags;
+        __asm__ volatile("invlpg (%0)" : : "r"(virt) : "memory");
+    }
+    return true;
+}
+
+void *vmm_map_hhdm(uintptr_t phys_addr, size_t size, size_t flags)
+{
+    if (_pt_top_level == NULL)
+        return NULL;
+    if (size == 0)
+        return vmm_get_hhdm_addr((void *) phys_addr);
+    uintptr_t offset = phys_addr & (PAGE_SIZE - 1);
+    if (size > SIZE_MAX - offset || size + offset > SIZE_MAX - (PAGE_SIZE - 1))
+        return NULL;
+    size_t num_pages = (size + offset + PAGE_SIZE - 1) / PAGE_SIZE;
+    uintptr_t aligned_phys = phys_addr & ~(uintptr_t) (PAGE_SIZE - 1);
+    uintptr_t aligned_virt = (uintptr_t) vmm_get_hhdm_addr((void *) aligned_phys);
+    bool interrupts = spinlock_lock_irqsave(&_vmm_lock);
+    for (size_t i = 0; i < num_pages; i++) {
+        if (!_vmm_ensure_mapped(aligned_virt + i * PAGE_SIZE, aligned_phys + i * PAGE_SIZE, flags)) {
+            spinlock_unlock_irqrestore(&_vmm_lock, interrupts);
+            return NULL;
+        }
+    }
+    spinlock_unlock_irqrestore(&_vmm_lock, interrupts);
+    return vmm_get_hhdm_addr((void *) phys_addr);
 }

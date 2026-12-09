@@ -42,6 +42,7 @@ void idt_init(void);
 void isr_handler(struct interrupt_registers *);
 void irq_handler(struct interrupt_registers *);
 void irq_register_handler(uint8_t num, irq_routine_t handler);
+void irq_unregister_handler(uint8_t num);
 void interrupts_disable(void);
 void interrupts_enable(void);
 

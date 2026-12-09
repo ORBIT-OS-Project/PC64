@@ -14,3 +14,7 @@
 [submodule "libs/ORBIT"]
 	path = libs/ORBIT
 	url = git@github.com:ORBIT-OS-Project/ORBIT.git
+[submodule "vendor/uACPI"]
+	path = vendor/uACPI
+	url = https://github.com/uACPI/uACPI
+	shallow = true
