@@ -43,7 +43,8 @@ bool boot_validate(void)
            && limine_framebuffer_request.response != NULL
            && limine_framebuffer_request.response->framebuffer_count > 0
            && limine_module_request.response != NULL
-           && limine_module_request.response->module_count > 0;
+           && limine_module_request.response->module_count > 0
+           && limine_rsdp_request.response != NULL && limine_rsdp_request.response->address != NULL;
 }
 
 static mmap_type_t _map_type_from_limine_type(uint64_t type)

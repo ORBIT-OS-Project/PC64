@@ -16,6 +16,7 @@
 #include <memory/heap.h>
 #include <memory/pmm.h>
 #include <memory/vmm.h>
+#include <pci/pci.h>
 #include <tasking/scheduler.h>
 
 #include <CORE/hal.h>
@@ -159,8 +160,12 @@ __attribute__((noreturn)) void kmain(void)
     }
     debug_log("Mounted file://system from initrd (%lu bytes)\n", (uint64_t) initrd->size);
     scheduler_init();
-    if (!acpi_init())
-        debug_log("ACPI initialization failed\n");
+    if (!acpi_init()) {
+        debug_log("Failed to initialize ACPI\n");
+        for (;;)
+            asm_hlt();
+    }
+    pci_init();
 
     if (input_init(&core) != CORE_OK || !ps2_init(&core)) {
         debug_log("Failed to initialize input devices\n");

@@ -12,6 +12,7 @@
 #include <libmemory.h>
 #include <memory/heap.h>
 #include <memory/vmm.h>
+#include <pci/pci.h>
 #include <tasking/scheduler.h>
 #include <tasking/spinlock.h>
 #include <tasking/task.h>
@@ -21,11 +22,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define PCI_CONFIG_ADDRESS_PORT 0xCF8
-#define PCI_CONFIG_DATA_PORT 0xCFC
 #define IO_DELAY_PORT 0x80
 #define IRQ_SLOT_COUNT 16
 #define RFLAGS_IF_MASK 0x200U
+#define PCI_HANDLE_VALID_BIT (1ULL << 40)
 
 typedef struct
 {
@@ -51,7 +51,6 @@ typedef struct uacpi_work_item
 static mem_freelist_t _uacpi_heap;
 static bool _uacpi_heap_ready;
 static spinlock_t _uacpi_heap_lock = SPINLOCK_INIT;
-static spinlock_t _pci_lock = SPINLOCK_INIT;
 static spinlock_t _irq_lock = SPINLOCK_INIT;
 static spinlock_t _work_lock = SPINLOCK_INIT;
 
@@ -182,16 +181,35 @@ void uacpi_kernel_log(uacpi_log_level level, const uacpi_char *msg)
     debug_log("uACPI [%s]: %s", level_str, msg);
 }
 
+static pci_address_t _pci_address_from_handle(uacpi_handle handle)
+{
+    uint64_t raw = (uint64_t) (uintptr_t) handle;
+    pci_address_t address = {
+        .segment = (uint16_t) ((raw >> 24) & 0xFFFFU),
+        .bus = (uint8_t) ((raw >> 16) & 0xFFU),
+        .device = (uint8_t) ((raw >> 8) & 0xFFU),
+        .function = (uint8_t) (raw & 0xFFU),
+    };
+    return address;
+}
+
 uacpi_status uacpi_kernel_pci_device_open(uacpi_pci_address address, uacpi_handle *out_handle)
 {
     if (out_handle == NULL)
         return UACPI_STATUS_INVALID_ARGUMENT;
-    if (address.segment != 0 || address.device >= 32 || address.function >= 8)
+    pci_address_t pci_addr = {
+        .segment = address.segment,
+        .bus = address.bus,
+        .device = address.device,
+        .function = address.function,
+    };
+    if (!pci_config_can_access(pci_addr, 0, 4))
         return UACPI_STATUS_NOT_FOUND;
 
-    uint32_t base = ((uint32_t) 1U << 31) | ((uint32_t) address.bus << 16)
-                    | ((uint32_t) address.device << 11) | ((uint32_t) address.function << 8);
-    *out_handle = (uacpi_handle) (uintptr_t) base;
+    uint64_t encoded = PCI_HANDLE_VALID_BIT | ((uint64_t) pci_addr.segment << 24)
+                       | ((uint64_t) pci_addr.bus << 16) | ((uint64_t) pci_addr.device << 8)
+                       | (uint64_t) pci_addr.function;
+    *out_handle = (uacpi_handle) (uintptr_t) encoded;
     return UACPI_STATUS_OK;
 }
 
@@ -202,73 +220,67 @@ void uacpi_kernel_pci_device_close(uacpi_handle handle)
 
 uacpi_status uacpi_kernel_pci_read8(uacpi_handle device, uacpi_size offset, uacpi_u8 *value)
 {
-    if (value == NULL || offset >= 256)
+    if (device == NULL || value == NULL || offset > UINT16_MAX)
         return UACPI_STATUS_INVALID_ARGUMENT;
-    uint32_t address = (uint32_t) (uintptr_t) device | (uint32_t) (offset & 0xFCU);
-    bool interrupts = spinlock_lock_irqsave(&_pci_lock);
-    asm_outl(address, PCI_CONFIG_ADDRESS_PORT);
-    *value = asm_inb((uint16_t) (PCI_CONFIG_DATA_PORT + (offset & 3U)));
-    spinlock_unlock_irqrestore(&_pci_lock, interrupts);
+    pci_address_t address = _pci_address_from_handle(device);
+    if (!pci_config_can_access(address, (uint16_t) offset, 1))
+        return UACPI_STATUS_INVALID_ARGUMENT;
+    *value = pci_config_read8(address, (uint16_t) offset);
     return UACPI_STATUS_OK;
 }
 
 uacpi_status uacpi_kernel_pci_read16(uacpi_handle device, uacpi_size offset, uacpi_u16 *value)
 {
-    if (value == NULL || offset + 2 > 256 || (offset & 1U) != 0)
+    if (device == NULL || value == NULL || offset > UINT16_MAX)
         return UACPI_STATUS_INVALID_ARGUMENT;
-    uint32_t address = (uint32_t) (uintptr_t) device | (uint32_t) (offset & 0xFCU);
-    bool interrupts = spinlock_lock_irqsave(&_pci_lock);
-    asm_outl(address, PCI_CONFIG_ADDRESS_PORT);
-    *value = asm_inw((uint16_t) (PCI_CONFIG_DATA_PORT + (offset & 2U)));
-    spinlock_unlock_irqrestore(&_pci_lock, interrupts);
+    pci_address_t address = _pci_address_from_handle(device);
+    if (!pci_config_can_access(address, (uint16_t) offset, 2))
+        return UACPI_STATUS_INVALID_ARGUMENT;
+    *value = pci_config_read16(address, (uint16_t) offset);
     return UACPI_STATUS_OK;
 }
 
 uacpi_status uacpi_kernel_pci_read32(uacpi_handle device, uacpi_size offset, uacpi_u32 *value)
 {
-    if (value == NULL || offset + 4 > 256 || (offset & 3U) != 0)
+    if (device == NULL || value == NULL || offset > UINT16_MAX)
         return UACPI_STATUS_INVALID_ARGUMENT;
-    uint32_t address = (uint32_t) (uintptr_t) device | (uint32_t) (offset & 0xFCU);
-    bool interrupts = spinlock_lock_irqsave(&_pci_lock);
-    asm_outl(address, PCI_CONFIG_ADDRESS_PORT);
-    *value = asm_inl(PCI_CONFIG_DATA_PORT);
-    spinlock_unlock_irqrestore(&_pci_lock, interrupts);
+    pci_address_t address = _pci_address_from_handle(device);
+    if (!pci_config_can_access(address, (uint16_t) offset, 4))
+        return UACPI_STATUS_INVALID_ARGUMENT;
+    *value = pci_config_read32(address, (uint16_t) offset);
     return UACPI_STATUS_OK;
 }
 
 uacpi_status uacpi_kernel_pci_write8(uacpi_handle device, uacpi_size offset, uacpi_u8 value)
 {
-    if (offset >= 256)
+    if (device == NULL || offset > UINT16_MAX)
         return UACPI_STATUS_INVALID_ARGUMENT;
-    uint32_t address = (uint32_t) (uintptr_t) device | (uint32_t) (offset & 0xFCU);
-    bool interrupts = spinlock_lock_irqsave(&_pci_lock);
-    asm_outl(address, PCI_CONFIG_ADDRESS_PORT);
-    asm_outb(value, (uint16_t) (PCI_CONFIG_DATA_PORT + (offset & 3U)));
-    spinlock_unlock_irqrestore(&_pci_lock, interrupts);
+    pci_address_t address = _pci_address_from_handle(device);
+    if (!pci_config_can_access(address, (uint16_t) offset, 1))
+        return UACPI_STATUS_INVALID_ARGUMENT;
+    pci_config_write8(address, (uint16_t) offset, value);
     return UACPI_STATUS_OK;
 }
 
 uacpi_status uacpi_kernel_pci_write16(uacpi_handle device, uacpi_size offset, uacpi_u16 value)
 {
-    if (offset + 2 > 256 || (offset & 1U) != 0)
+    if (device == NULL || offset > UINT16_MAX)
         return UACPI_STATUS_INVALID_ARGUMENT;
-    uint32_t address = (uint32_t) (uintptr_t) device | (uint32_t) (offset & 0xFCU);
-    bool interrupts = spinlock_lock_irqsave(&_pci_lock);
-    asm_outl(address, PCI_CONFIG_ADDRESS_PORT);
-    asm_outw(value, (uint16_t) (PCI_CONFIG_DATA_PORT + (offset & 2U)));
-    spinlock_unlock_irqrestore(&_pci_lock, interrupts);
+    pci_address_t address = _pci_address_from_handle(device);
+    if (!pci_config_can_access(address, (uint16_t) offset, 2))
+        return UACPI_STATUS_INVALID_ARGUMENT;
+    pci_config_write16(address, (uint16_t) offset, value);
     return UACPI_STATUS_OK;
 }
 
 uacpi_status uacpi_kernel_pci_write32(uacpi_handle device, uacpi_size offset, uacpi_u32 value)
 {
-    if (offset + 4 > 256 || (offset & 3U) != 0)
+    if (device == NULL || offset > UINT16_MAX)
         return UACPI_STATUS_INVALID_ARGUMENT;
-    uint32_t address = (uint32_t) (uintptr_t) device | (uint32_t) (offset & 0xFCU);
-    bool interrupts = spinlock_lock_irqsave(&_pci_lock);
-    asm_outl(address, PCI_CONFIG_ADDRESS_PORT);
-    asm_outl(value, PCI_CONFIG_DATA_PORT);
-    spinlock_unlock_irqrestore(&_pci_lock, interrupts);
+    pci_address_t address = _pci_address_from_handle(device);
+    if (!pci_config_can_access(address, (uint16_t) offset, 4))
+        return UACPI_STATUS_INVALID_ARGUMENT;
+    pci_config_write32(address, (uint16_t) offset, value);
     return UACPI_STATUS_OK;
 }
 

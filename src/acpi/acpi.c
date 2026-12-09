@@ -12,8 +12,6 @@
 
 extern void uacpi_kernel_glue_init(void);
 
-static bool _acpi_initialized;
-
 bool acpi_init(void)
 {
     uacpi_kernel_glue_init();
@@ -40,16 +38,12 @@ bool acpi_init(void)
     if (uacpi_unlikely_error(status))
         debug_log("uacpi_finalize_gpe_initialization failed: %s\n", uacpi_status_to_string(status));
 
-    _acpi_initialized = true;
     debug_log("uACPI initialized\n");
     return true;
 }
 
 void acpi_shutdown(void)
 {
-    if (!_acpi_initialized)
-        return;
-
     uacpi_status status = uacpi_prepare_for_sleep_state(UACPI_SLEEP_STATE_S5);
     if (uacpi_unlikely_error(status)) {
         debug_log("uacpi_prepare_for_sleep_state(S5) failed: %s\n", uacpi_status_to_string(status));
@@ -64,9 +58,6 @@ void acpi_shutdown(void)
 
 void acpi_reboot(void)
 {
-    if (!_acpi_initialized)
-        return;
-
     uacpi_status status = uacpi_reboot();
     if (uacpi_unlikely_error(status))
         debug_log("uacpi_reboot failed: %s\n", uacpi_status_to_string(status));
