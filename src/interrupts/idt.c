@@ -3,15 +3,13 @@
  * SPDX-License-Identifier: GPL-3.0
  */
 
+#include <GFX/gfx.h>
 #include <boot/boot.h>
 #include <interrupts/idt.h>
 #include <interrupts/pic.h>
 #include <io/debug.h>
-#include <memory/heap.h>
 
 #include <asm.h>
-#include <flanterm.h>
-#include <flanterm_backends/fb.h>
 #include <string.h>
 
 typedef struct
@@ -268,137 +266,109 @@ void interrupts_enable(void)
         asm_sti();
 }
 
-static struct flanterm_context *_fb_ctx = NULL;
-static size_t _rows, _cols;
+#define BSOD_BG_COLOR 0xff0000ffu
+#define BSOD_FG_COLOR 0xffbcbcbcu
+#define BSOD_LINE_HEIGHT (GFX_TEXT_HEIGHT + 2)
+#define BSOD_MARGIN_X 32
+#define BSOD_INDENT_X 64
+#define BSOD_BANNER_PAD_X 8
+#define BSOD_BANNER_PAD_Y 2
 
-static void *_bsod_alloc(size_t size)
+static bool _bsod_init(gfx_framebuffer_t *fb)
 {
-    return mem_alloc(heap_allocator(), size);
-}
-
-static void _bsod_free(void *pointer, size_t size)
-{
-    mem_free(heap_allocator(), pointer, size);
-}
-
-static bool _bsod_init(void)
-{
-    if (_fb_ctx != NULL)
-        return true;
     if (limine_framebuffer_request.response == NULL
         || limine_framebuffer_request.response->framebuffer_count == 0)
         return false;
-    struct limine_framebuffer *fb = limine_framebuffer_request.response->framebuffers[0];
-    _fb_ctx = flanterm_fb_init(
-        _bsod_alloc,
-        _bsod_free,
-        (uint32_t *) fb->address,
-        fb->width,
-        fb->height,
-        fb->pitch,
-        fb->red_mask_size,
-        fb->red_mask_shift,
-        fb->green_mask_size,
-        fb->green_mask_shift,
-        fb->blue_mask_size,
-        fb->blue_mask_shift,
-        NULL,
-        NULL,
-        NULL,
-        NULL,
-        NULL,
-        NULL,
-        NULL,
-        NULL,
-        0,
-        0,
-        1,
-        0,
-        0,
-        0,
-        0,
-        true);
-    return _fb_ctx != NULL;
+
+    struct limine_framebuffer *limine_fb = limine_framebuffer_request.response->framebuffers[0];
+    if (limine_fb == NULL || limine_fb->address == NULL || limine_fb->width == 0
+        || limine_fb->height == 0)
+        return false;
+
+    display_settings_t settings = {
+        .mode = DISPLAY_MODE_TRUECOLOR,
+        .width = limine_fb->width,
+        .height = limine_fb->height,
+        .pitch = limine_fb->pitch,
+        .bpp = limine_fb->bpp,
+        .scale = 1,
+        .format.truecolor = {
+            .red_shift = limine_fb->red_mask_shift,
+            .red_size = limine_fb->red_mask_size,
+            .green_shift = limine_fb->green_mask_shift,
+            .green_size = limine_fb->green_mask_size,
+            .blue_shift = limine_fb->blue_mask_shift,
+            .blue_size = limine_fb->blue_mask_size,
+        },
+    };
+    return gfx_framebuffer_init(fb, &settings, (uint8_t *) limine_fb->address);
 }
 
-static const char _start_escape[] = "\033[38;5;250;48;5;21m\033[2J\033[H\033[?25l";
-static const char _text_color[] = "\x1b[38;5;250;48;5;21m";
-
-static void _center_text(const char *text, size_t width)
+static void _bsod_print_reg(gfx_framebuffer_t *fb, int y, const char *name, uint64_t value)
 {
-    size_t text_len = vstrlen(text);
-    size_t padding = (width > text_len) ? (width - text_len) / 2 : 0;
-    for (size_t i = 0; i < padding; i++)
-        flanterm_write(_fb_ctx, " ", 1);
-    flanterm_write(_fb_ctx, text, strlen(text));
+    char line[64];
+    char hex[32];
 
-    flanterm_write(_fb_ctx, _text_color, sizeof(_text_color));
-    for (size_t i = 0; i < width - text_len - padding; i++)
-        flanterm_write(_fb_ctx, " ", 1);
+    strcpy(line, name);
+    strcat(line, " = 0x");
+    itohex(value, hex);
+    strcat(line, hex);
+    gfx_draw_text(fb, BSOD_INDENT_X, y, line, BSOD_FG_COLOR);
 }
 
-static void _empty_line(void)
+static void _dump_registers(gfx_framebuffer_t *fb, int y, struct interrupt_registers *regs)
 {
-    flanterm_write(_fb_ctx, _text_color, sizeof(_text_color));
-    for (size_t i = 0; i < _cols; i++)
-        flanterm_write(_fb_ctx, " ", 1);
-}
-
-static void _print(const char *text)
-{
-    flanterm_write(_fb_ctx, text, strlen(text));
-}
-
-static void _print_hex(char *buffer, uint64_t value)
-{
-    itohex(value, buffer);
-    _print(buffer);
-}
-
-static void _dump_registers(struct interrupt_registers *regs)
-{
-    char buffer[32];
-    _print("\r\n    Registers state:");
-    _print("\r\n\tRIP = 0x");
-    _print_hex(buffer, regs->rip);
-    _print("\r\n\tRAX = 0x");
-    _print_hex(buffer, regs->rax);
-    _print("\r\n\tRBX = 0x");
-    _print_hex(buffer, regs->rbx);
-    _print("\r\n\tRCX = 0x");
-    _print_hex(buffer, regs->rcx);
-    _print("\r\n\tRDX = 0x");
-    _print_hex(buffer, regs->rdx);
-    _print("\r\n\tRSP = 0x");
-    _print_hex(buffer, regs->rsp);
-    _print("\r\n\tRBP = 0x");
-    _print_hex(buffer, regs->rbp);
-    _print("\r\n\tRSI = 0x");
-    _print_hex(buffer, regs->rsi);
-    _print("\r\n\tRDI = 0x");
-    _print_hex(buffer, regs->rdi);
-    _print("\r\n\tRFLAGS = 0x");
-    _print_hex(buffer, regs->rflags);
-    _print("\r\n\tError code = 0x");
-    _print_hex(buffer, regs->error_code);
-    _print("\r\n\tCS = 0x");
-    _print_hex(buffer, regs->cs);
-    _print("\r\n\tSS = 0x");
-    _print_hex(buffer, regs->ss);
+    gfx_draw_text(fb, BSOD_MARGIN_X, y, "Registers state:", BSOD_FG_COLOR);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "RIP", regs->rip);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "RAX", regs->rax);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "RBX", regs->rbx);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "RCX", regs->rcx);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "RDX", regs->rdx);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "RSP", regs->rsp);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "RBP", regs->rbp);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "RSI", regs->rsi);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "RDI", regs->rdi);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "RFLAGS", regs->rflags);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "Error code", regs->error_code);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "CS", regs->cs);
+    y += BSOD_LINE_HEIGHT;
+    _bsod_print_reg(fb, y, "SS", regs->ss);
 }
 
 static void panic(const char *message, struct interrupt_registers *regs)
 {
-    if (!_bsod_init())
+    static const char title[] = "ORBIT Panic!";
+    gfx_framebuffer_t fb;
+
+    if (!_bsod_init(&fb))
         return;
 
-    flanterm_get_dimensions(_fb_ctx, &_cols, &_rows);
-    flanterm_write(_fb_ctx, _start_escape, sizeof(_start_escape));
+    gfx_fill_area(&fb, 0, 0, fb.ui_width, fb.ui_height, BSOD_BG_COLOR);
 
-    _empty_line();
-    _center_text("\x1b[38;5;21;48;5;250m ORBIT Panic! ", _cols);
-    _print("\x1b[38;5;250;48;5;21m\r\n\r\n");
-    _print("    ");
-    _print(message);
-    _dump_registers(regs);
+    int y = BSOD_LINE_HEIGHT;
+    int text_w = gfx_text_width(title);
+    int box_w = text_w + BSOD_BANNER_PAD_X * 2;
+    int box_h = GFX_TEXT_HEIGHT + BSOD_BANNER_PAD_Y * 2;
+    int box_x = fb.ui_width > box_w ? (fb.ui_width - box_w) / 2 : 0;
+
+    gfx_fill_area(&fb, box_x, y - BSOD_BANNER_PAD_Y, box_w, box_h, BSOD_FG_COLOR);
+    gfx_draw_text(&fb, box_x + BSOD_BANNER_PAD_X, y, title, BSOD_BG_COLOR);
+
+    y += BSOD_LINE_HEIGHT * 2;
+    gfx_draw_text(&fb, BSOD_MARGIN_X, y, message, BSOD_FG_COLOR);
+
+    y += BSOD_LINE_HEIGHT;
+    _dump_registers(&fb, y, regs);
 }

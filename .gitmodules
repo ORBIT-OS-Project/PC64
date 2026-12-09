@@ -1,7 +1,3 @@
-[submodule "vendor/Flanterm"]
-	path = vendor/Flanterm
-	url = https://github.com/Mintsuki/Flanterm
-	shallow = true
 [submodule "vendor/limine-protocol"]
 	path = vendor/limine-protocol
 	url = https://github.com/Limine-Bootloader/limine-protocol
