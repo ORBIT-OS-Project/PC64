@@ -143,7 +143,8 @@ uacpi_status uacpi_kernel_get_rsdp(uacpi_phys_addr *out_rsdp_address)
 
 void *uacpi_kernel_map(uacpi_phys_addr addr, uacpi_size len)
 {
-    void *mapped = vmm_map_hhdm((uintptr_t) addr, (size_t) len, PTFLAG_P | PTFLAG_RW);
+    void *mapped = vmm_map_hhdm(
+        (uintptr_t) addr, (size_t) len, PTFLAG_P | PTFLAG_RW | PTFLAG_PCD | PTFLAG_PWT);
     if (mapped == NULL)
         return UACPI_MAP_FAILED;
     return mapped;

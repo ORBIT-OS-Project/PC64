@@ -45,10 +45,8 @@ bool acpi_init(void)
 void acpi_shutdown(void)
 {
     uacpi_status status = uacpi_prepare_for_sleep_state(UACPI_SLEEP_STATE_S5);
-    if (uacpi_unlikely_error(status)) {
+    if (uacpi_unlikely_error(status))
         debug_log("uacpi_prepare_for_sleep_state(S5) failed: %s\n", uacpi_status_to_string(status));
-        return;
-    }
 
     interrupts_disable();
     status = uacpi_enter_sleep_state(UACPI_SLEEP_STATE_S5);

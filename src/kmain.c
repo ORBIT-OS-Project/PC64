@@ -27,6 +27,7 @@
 #include <asm.h>
 #include <gdt.h>
 #include <sse.h>
+#include <string.h>
 
 #define RESET_CONTROL_PORT 0xcf9
 #define RESET_CONTROL_SYSTEM_RESET 0x06
@@ -99,7 +100,7 @@ __attribute__((noreturn)) static void _shutdown(struct limine_framebuffer *frame
         int text_w = gfx_text_width(message);
         int x = fb.ui_width > text_w ? (fb.ui_width - text_w) / 2 : 0;
         int y = fb.ui_height > GFX_TEXT_HEIGHT ? (fb.ui_height - GFX_TEXT_HEIGHT) / 2 : 0;
-        gfx_fill_area(&fb, 0, 0, fb.ui_width, fb.ui_height, GFX_SECONDARY_COLOR);
+        memset((uint8_t *) framebuffer->address, 0, framebuffer->pitch * framebuffer->height);
         gfx_draw_text(&fb, x, y, message, 0x00ffaa00u);
     }
 
